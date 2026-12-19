@@ -56,6 +56,8 @@ mod test;
 #[cfg(test)]
 
 #[cfg(test)]
+mod load_chaos_regression_compat_tests;
+#[cfg(test)]
 mod smart_wallet_tests;
 mod test_deposit_id_counter;
 mod prediction_market_test;
