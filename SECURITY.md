@@ -43,12 +43,7 @@ Public disclosure before a fix is deployed puts every user's funds at risk.
 
 ### How to report
 
-**Email:** security@safe-haven.example.com
-*(Replace with a monitored address before going to production. Consider a PGP-encrypted channel for critical reports.)*
-
-**PGP key:** *(publish your PGP public key fingerprint here once available)*
-
-**GitHub Security Advisories (alternative):** Use the [Private Security Advisory](https://github.com/kenedybok3/SAFE-HAVEN/security/advisories/new) feature to report directly through GitHub. This keeps the report private until a fix is ready.
+**GitHub private vulnerability reporting (preferred):** Use the [Private Security Advisory](https://github.com/shortheartone/SAFE-HAVEN/security/advisories/new) feature to report directly through GitHub. This keeps the report private until a fix is ready. Maintainers: confirm private vulnerability reporting is enabled for this repository, and add a monitored security email (with a PGP key fingerprint) here before any production deployment — do not publish a placeholder address.
 
 Do not:
 
@@ -310,5 +305,5 @@ If a deployed contract is immutable and cannot be patched, clearly state that.
 
 - [Related issue or PR](link)
 - [Relevant section of contract code](link)
-- [SAFE-HAVEN Known Limitations](../README.md#known-limitations)
+- [SAFE-HAVEN Known Limitations](README.md#known-limitations)
 ```

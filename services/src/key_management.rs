@@ -16,6 +16,10 @@ use zeroize::Zeroizing;
 const KEY_ID_MAX_LENGTH: usize = 128;
 const PASSWORD_SALT_LENGTH: usize = 16;
 const DERIVED_KEY_LENGTH: usize = 32;
+/// Upper bounds on credential inputs (issue #1120): without them a caller
+/// could force unbounded Argon2id work with an arbitrarily long password.
+const PASSWORD_MAX_LENGTH: usize = 1024;
+const PASSWORD_SALT_MAX_LENGTH: usize = 1024;
 
 #[derive(Debug, Error)]
 pub enum KeyManagementError {
@@ -396,6 +400,11 @@ impl KeyManager {
             .hsm
             .generate_key(key_id, version)
             .map_err(KeyManagementError::Provider)?;
+        if hsm_handle.trim().is_empty() {
+            return Err(KeyManagementError::Provider(
+                "HSM provider returned an empty key handle".to_string(),
+            ));
+        }
         Ok(KeyRecord {
             key_id: key_id.to_string(),
             version,
@@ -538,6 +547,16 @@ pub fn derive_password_key(
     if salt.len() < PASSWORD_SALT_LENGTH {
         return Err(KeyManagementError::InvalidInput(
             "password salt must be at least 16 bytes",
+        ));
+    }
+    if password.len() > PASSWORD_MAX_LENGTH {
+        return Err(KeyManagementError::InvalidInput(
+            "password must be at most 1024 bytes",
+        ));
+    }
+    if salt.len() > PASSWORD_SALT_MAX_LENGTH {
+        return Err(KeyManagementError::InvalidInput(
+            "password salt must be at most 1024 bytes",
         ));
     }
 
@@ -731,6 +750,11 @@ mod tests {
         );
         assert!(derive_password_key(b"password", &[0; 8]).is_err());
         assert!(derive_password_key(b"", &salt).is_err());
+        // Oversized credential inputs are rejected before Argon2id runs.
+        assert!(derive_password_key(&vec![b'a'; PASSWORD_MAX_LENGTH + 1], &salt).is_err());
+        assert!(
+            derive_password_key(b"password", &vec![0; PASSWORD_SALT_MAX_LENGTH + 1]).is_err()
+        );
     }
 
     #[test]
@@ -741,5 +765,35 @@ mod tests {
             started.elapsed() < Duration::from_secs(10),
             "Argon2id derivation exceeded the generous 10 second regression budget"
         );
+    }
+    struct EmptyHandleHsm;
+
+    impl HsmKeyProvider for EmptyHandleHsm {
+        fn generate_key(&self, _key_id: &str, _version: u32) -> Result<String, String> {
+            Ok(String::new())
+        }
+
+        fn retire_key(&self, _hsm_handle: &str) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn quarantine_key(&self, _hsm_handle: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn empty_hsm_handle_is_rejected() {
+        let manager = KeyManager::new(
+            Arc::new(EmptyHandleHsm),
+            Arc::new(TestRepository::default()),
+            Arc::new(TestAudit::default()),
+            KeyRotationPolicy::default(),
+        )
+        .unwrap();
+        assert!(matches!(
+            manager.create_key("signing_key", 10),
+            Err(KeyManagementError::Provider(_))
+        ));
     }
 }

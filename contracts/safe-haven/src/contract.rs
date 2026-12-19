@@ -11,7 +11,7 @@ use crate::{
         MIN_LOCK_LEDGERS, MAX_LOCK_LEDGERS, STAKER_PENALTY_BPS, FEE_RECIPIENT_PENALTY_BPS,
     },
     errors::VaultError,
-    events, storage, constants,
+    events, storage, constants, validation,
     prediction_market,
     prediction_market_errors::PredictionMarketError,
     prediction_market_types::{PredictionMarket, MarketOutcome, Bet},
@@ -911,9 +911,7 @@ impl SafeHaven {
         depositor.require_auth();
         storage::require_permission(&env, &depositor, PermissionType::Deposit)?;
 
-        if deposits.len() > MAX_BATCH_SIZE {
-            return Err(VaultError::BatchTooLarge);
-        }
+        validation::validate_batch_len(deposits.len(), MAX_BATCH_SIZE)?;
 
         let mut deposit_ids = Vec::new(&env);
         for request in deposits.iter() {
@@ -1439,6 +1437,7 @@ impl SafeHaven {
         addresses: Vec<Address>,
     ) -> Result<(), VaultError> {
         depositor.require_auth();
+        validation::validate_list_len(addresses.len(), validation::MAX_WHITELIST_ADDRESSES)?;
 
         // Verify the deposit exists (timestamp-based, ledger-based, or multi-token).
         let deposit_exists =
@@ -2187,15 +2186,11 @@ impl SafeHaven {
 
         let now = env.ledger().timestamp();
         
-        // Validate expiration
-        if expires_at <= now {
-            return Err(VaultError::UnlockTimeNotInFuture);
-        }
-
-        // Validate max_amount if specified
-        if max_amount < 0 {
-            return Err(VaultError::InvalidAmount);
-        }
+        // Expiry must be in the future and within a bounded horizon, and
+        // the spending cap must be a real cap: 0 previously meant
+        // "unlimited" when the key was used (issues #1119, #1121).
+        validation::validate_expiry(now, expires_at, MAX_LOCK_DURATION_SECS)?;
+        validation::validate_session_key_cap(max_amount, MAX_DEPOSIT_AMOUNT)?;
 
         // Create the session key entry
         let key_entry = SessionKeyEntry {
@@ -2774,9 +2769,15 @@ impl SafeHaven {
             return Err(VaultError::EmergencyLockdown);
         }
 
-        // Check batch size limit
-        if deposit_ids.len() as u32 > MAX_BATCH_SIZE {
-            return Err(VaultError::BatchSizeExceeded);
+        // Reject empty, oversized, or duplicate batches before any
+        // withdrawal is processed (issue #1120).
+        validation::validate_batch_len(deposit_ids.len(), MAX_BATCH_SIZE)?;
+        for (index, deposit_id) in deposit_ids.iter().enumerate() {
+            for other in deposit_ids.iter().skip(index.saturating_add(1)) {
+                if other == deposit_id {
+                    return Err(VaultError::DuplicateBatchEntry);
+                }
+            }
         }
 
         let mut results: Vec<WithdrawalResult> = Vec::new(&env);
@@ -4489,9 +4490,8 @@ impl SafeHaven {
     ) -> Result<u32, VaultError> {
         claimant.require_auth();
 
-        if amount_requested <= 0 {
-            return Err(VaultError::InvalidAmount);
-        }
+        validation::validate_amount(amount_requested, MAX_DEPOSIT_AMOUNT)?;
+        validation::validate_string_len(incident_evidence.len())?;
 
         let claim_id = storage::next_claim_id(&env);
         let claim = InsuranceClaim {

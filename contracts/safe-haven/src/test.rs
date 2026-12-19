@@ -4778,7 +4778,7 @@ fn test_batch_deposit_rejects_more_than_max_batch_size() {
 
     assert_eq!(
         vault.try_batch_deposit(&alice, &deposits),
-        Err(Ok(VaultError::BatchTooLarge))
+        Err(Ok(VaultError::BatchSizeExceeded))
     );
 }
 

@@ -17,6 +17,9 @@ mod events;
 mod mev_detection;
 mod mev_integration;
 mod mev_recovery_precision;
+mod nft;
+mod pq;
+mod validation;
 mod storage;
 mod types;
 

@@ -55,8 +55,6 @@ pub enum VaultError {
     SponsorshipCooldownActive = 31,
     /// Potential sybil attack detected
     PotentialSybilAttack = 32,
-    /// Sponsorship configuration error
-    InvalidSponsorshipConfig = 26,
     /// Stake amount must be positive.
     InvalidStakeAmount = 27,
     /// Staker is not registered.
@@ -68,8 +66,6 @@ pub enum VaultError {
     /// Stake or reward accounting arithmetic overflowed.
     ArithmeticOverflow = 31,
     InvalidSponsorshipConfig = 33,
-    /// Batch size exceeds MAX_BATCH_SIZE
-    BatchSizeExceeded = 27,
     /// Carbon footprint multiplication exceeded the supported integer range.
     CarbonFootprintOverflow = 28,
     BatchSizeExceeded = 34,
@@ -83,6 +79,13 @@ pub enum VaultError {
     /// An active MEV commitment already exists for this deposit (issue #48).
     /// A deposit may have only one active commit; reveal it before committing again.
     CommitAlreadyExists = 38,
-    /// Contract has not been initialized yet (issue #16).
-    NotInitialized = 38,
+    /// Contract has not been initialized yet (issue #16). Was 38, colliding
+    /// with `CommitAlreadyExists`; renumbered in the #1119 security review.
+    NotInitialized = 42,
+    /// A batch input contained no entries (issue #1120).
+    EmptyBatch = 39,
+    /// A batch input repeated an entry (issue #1120).
+    DuplicateBatchEntry = 40,
+    /// A list or string input exceeded its documented bound (issue #1120).
+    InputTooLong = 41,
 }

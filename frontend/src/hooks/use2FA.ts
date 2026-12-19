@@ -9,7 +9,12 @@ export interface TwoFAState {
 
 /**
  * Hook for managing 2FA (TOTP) functionality.
- * Handles setup, verification, and storage in encrypted localStorage.
+ * Handles setup, verification, and storage in localStorage.
+ *
+ * WARNING: the TOTP secret and backup codes are stored in plaintext
+ * localStorage, readable by any script running on this origin. This is a
+ * convenience lock, not protection against a compromised page. See
+ * docs/SECURITY_AND_VALIDATION.md (#1119/#1121).
  */
 export function use2FA() {
   const [twoFAState, setTwoFAState] = useState<TwoFAState>(() => {

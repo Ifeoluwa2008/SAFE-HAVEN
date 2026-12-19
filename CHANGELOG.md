@@ -132,6 +132,10 @@ Include contract redeployment steps, storage migration commands, and frontend up
 
 ## [Unreleased]
 
+### Security
+
+- Security review, input validation, key-management hardening, and documentation tests: session keys can no longer be created with an unlimited (`0`) spending cap or unbounded expiry; empty/duplicate batches and oversized whitelist/evidence inputs are rejected before any state change; credential inputs to Argon2id derivation are length-bounded and empty HSM handles are rejected; `SECURITY.md` no longer publishes a placeholder reporting address; duplicate definitions that blocked compilation were removed where unambiguous, with remaining blockers documented in `docs/SECURITY_AND_VALIDATION.md` (#1118, #1119, #1120, #1121)
+
 ### Added
 
 - MEV protection user guide covering commit-reveal workflow, commitment hash encoding, reveal window, detection threshold, and recovery claim behavior (#807)
