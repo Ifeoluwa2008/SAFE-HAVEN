@@ -76,9 +76,10 @@ impl RateLimiter {
     }
 
     pub fn is_blacklisted(&self, ip: IpAddr) -> bool {
-        self.ddos_config.blacklisted_ranges.iter().any(|range| {
-            ip.to_string().starts_with(range.trim_end_matches("/24").trim_end_matches("/16"))
-        })
+        self.ddos_config
+            .blacklisted_ranges
+            .iter()
+            .any(|range| ip_in_range(ip, range))
     }
 
     pub fn set_system_load(&self, percentage: f64) {
@@ -105,4 +106,28 @@ impl RateLimiter {
             .iter()
             .any(|e| endpoint.ends_with(e) || endpoint.contains(e))
     }
+}
+
+/// Whether `ip` falls inside a blacklist entry: either CIDR notation
+/// (`198.51.100.0/24`) or a plain address prefix (`198.51.100.`).
+fn ip_in_range(ip: IpAddr, range: &str) -> bool {
+    if let Some((base, prefix)) = range.split_once('/') {
+        if let (IpAddr::V4(ip4), Ok(base4), Ok(prefix_len)) = (
+            ip,
+            base.parse::<std::net::Ipv4Addr>(),
+            prefix.parse::<u32>(),
+        ) {
+            if prefix_len > 32 {
+                return false;
+            }
+            let mask: u32 = if prefix_len == 0 {
+                0
+            } else {
+                u32::MAX << (32 - prefix_len)
+            };
+            return (u32::from(ip4) & mask) == (u32::from(base4) & mask);
+        }
+        return false;
+    }
+    ip.to_string().starts_with(range)
 }
