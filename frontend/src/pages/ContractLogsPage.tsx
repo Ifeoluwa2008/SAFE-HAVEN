@@ -1,8 +1,13 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useContractLogs } from '../context/ContractLogsContext'
 import { ContractLogFilters } from '../components/ContractLogFilters'
 import { ContractLogSearch } from '../components/ContractLogSearch'
 import { exportLogsAsJson, exportLogsAsCsv } from '../lib/exportLogs'
+import {
+  loadSavedLogSearches,
+  saveSavedLogSearches,
+  type SavedLogSearch,
+} from '../lib/savedLogSearches'
 import { shortAddr } from '../lib/format'
 import type { LogFilters, ContractLogEntry } from '../types/logs'
 
@@ -13,14 +18,27 @@ export function ContractLogsPage() {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [filters, setFilters] = useState<LogFilters>({})
   const [searchQuery, setSearchQuery] = useState('')
+  const [appliedSearchQuery, setAppliedSearchQuery] = useState('')
+  const [savedSearches, setSavedSearches] = useState<SavedLogSearch[]>([])
+  const [savedSearchName, setSavedSearchName] = useState('')
+  const [selectedSavedSearchId, setSelectedSavedSearchId] = useState('')
+  const [savedSearchError, setSavedSearchError] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
+
+  useEffect(() => {
+    try {
+      setSavedSearches(loadSavedLogSearches())
+    } catch (error) {
+      setSavedSearchError(error instanceof Error ? error.message : 'Failed to load saved searches.')
+    }
+  }, [])
 
   // Apply filters and search
   const filtered = useMemo(() => {
-    const withSearch = filteredLogs({ ...filters, search: searchQuery })
+    const withSearch = filteredLogs({ ...filters, search: appliedSearchQuery })
     // Sort by most recent first
     return withSearch.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-  }, [filters, searchQuery, filteredLogs])
+  }, [filters, appliedSearchQuery, filteredLogs])
 
   // Pagination
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE)
@@ -35,8 +53,64 @@ export function ContractLogsPage() {
   }
 
   const handleSearchChange = (query: string) => {
-    setSearchQuery(query)
+    setAppliedSearchQuery(query)
     setCurrentPage(1)
+  }
+
+  const handleSearchDraftChange = (query: string) => {
+    setSearchQuery(query)
+  }
+
+  const handleSaveSearch = () => {
+    const name = savedSearchName.trim()
+    if (!name) {
+      setSavedSearchError('Enter a name for this saved search.')
+      return
+    }
+
+    const search: SavedLogSearch = {
+      id: `search-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      name,
+      query: searchQuery,
+      filters,
+    }
+    const updatedSearches = [...savedSearches, search]
+    try {
+      saveSavedLogSearches(updatedSearches)
+      setAppliedSearchQuery(searchQuery)
+      setCurrentPage(1)
+      setSavedSearches(updatedSearches)
+      setSelectedSavedSearchId(search.id)
+      setSavedSearchName('')
+      setSavedSearchError('')
+    } catch (error) {
+      setSavedSearchError(error instanceof Error ? error.message : 'Failed to save search.')
+    }
+  }
+
+  const handleLoadSearch = () => {
+    const search = savedSearches.find(item => item.id === selectedSavedSearchId)
+    if (!search) {
+      return
+    }
+
+    setFilters(search.filters)
+    setSearchQuery(search.query)
+    setAppliedSearchQuery(search.query)
+    setCurrentPage(1)
+    setSavedSearchError('')
+  }
+
+  const handleDeleteSearch = () => {
+    const updatedSearches = savedSearches.filter(item => item.id !== selectedSavedSearchId)
+    try {
+      saveSavedLogSearches(updatedSearches)
+      setSavedSearches(updatedSearches)
+      setSelectedSavedSearchId('')
+      setSavedSearchError('')
+    } catch (error) {
+      setSavedSearchError(error instanceof Error ? error.message : 'Failed to delete saved search.')
+    }
   }
 
   const handleExportJson = () => {
@@ -48,7 +122,7 @@ export function ContractLogsPage() {
   }
 
   const handleClearLogs = () => {
-    if (window.confirm('Are you sure you want to clear all logs? This cannot be undone.')) {
+    if (globalThis.confirm('Are you sure you want to clear all logs? This cannot be undone.')) {
       clearLogs()
       setCurrentPage(1)
     }
@@ -101,12 +175,64 @@ export function ContractLogsPage() {
 
       {/* Search and Filters */}
       <div className="space-y-4">
-        <ContractLogSearch onSearchChange={handleSearchChange} />
+        <ContractLogSearch
+          query={searchQuery}
+          onQueryChange={handleSearchDraftChange}
+          onSearchChange={handleSearchChange}
+        />
         <ContractLogFilters
+          filters={filters}
           onFiltersChange={handleFiltersChange}
           isOpen={filtersOpen}
           onToggle={() => setFiltersOpen(!filtersOpen)}
         />
+        <div className="rounded-lg border border-slate-700 bg-slate-800/40 p-4">
+          <h3 className="text-sm font-semibold text-slate-200 mb-3">Saved searches</h3>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={savedSearchName}
+              onChange={event => setSavedSearchName(event.target.value)}
+              placeholder="Name this search"
+              aria-label="Saved search name"
+              className="min-w-0 flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              onClick={handleSaveSearch}
+              className="px-3 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors text-sm font-medium"
+            >
+              Save current search
+            </button>
+            <select
+              value={selectedSavedSearchId}
+              onChange={event => setSelectedSavedSearchId(event.target.value)}
+              aria-label="Choose a saved search"
+              className="min-w-0 flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Choose a saved search</option>
+              {savedSearches.map(search => (
+                <option key={search.id} value={search.id}>{search.name}</option>
+              ))}
+            </select>
+            <button
+              onClick={handleLoadSearch}
+              disabled={!selectedSavedSearchId}
+              className="px-3 py-2 rounded-lg bg-slate-700 text-slate-200 hover:bg-slate-600 transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Load
+            </button>
+            <button
+              onClick={handleDeleteSearch}
+              disabled={!selectedSavedSearchId}
+              className="px-3 py-2 rounded-lg bg-red-900/30 text-red-300 hover:bg-red-900/50 transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Delete
+            </button>
+          </div>
+          {savedSearchError && (
+            <p role="alert" className="text-sm text-red-300 mt-2">{savedSearchError}</p>
+          )}
+        </div>
       </div>
 
       {/* Logs Table */}

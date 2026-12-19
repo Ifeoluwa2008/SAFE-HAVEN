@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import type { LogFilters, ContractOperation } from '../types/logs'
+import { useEffect, useState } from 'react'
+import type { LogFilters, ContractOperation, LogEntryStatus } from '../types/logs'
 
 interface ContractLogFiltersProps {
+  filters: LogFilters
   onFiltersChange: (filters: LogFilters) => void
   isOpen: boolean
   onToggle: () => void
@@ -26,6 +27,7 @@ const OPERATIONS: ContractOperation[] = [
 ]
 
 export function ContractLogFilters({
+  filters,
   onFiltersChange,
   isOpen,
   onToggle,
@@ -35,13 +37,28 @@ export function ContractLogFilters({
   const [dateFrom, setDateFrom] = useState<string>('')
   const [dateTo, setDateTo] = useState<string>('')
 
+  useEffect(() => {
+    setSelectedOperation(filters.operation ?? '')
+    setSelectedStatus(filters.status ?? '')
+    setDateFrom(filters.dateFrom?.toISOString().slice(0, 10) ?? '')
+    setDateTo(filters.dateTo?.toISOString().slice(0, 10) ?? '')
+  }, [filters])
+
   const handleApplyFilters = () => {
     const filters: LogFilters = {}
 
-    if (selectedOperation) filters.operation = selectedOperation as ContractOperation
-    if (selectedStatus) filters.status = selectedStatus as 'pending' | 'success' | 'error'
-    if (dateFrom) filters.dateFrom = new Date(dateFrom)
-    if (dateTo) filters.dateTo = new Date(dateTo)
+    if (selectedOperation) {
+      filters.operation = selectedOperation
+    }
+    if (selectedStatus) {
+      filters.status = selectedStatus
+    }
+    if (dateFrom) {
+      filters.dateFrom = new Date(dateFrom)
+    }
+    if (dateTo) {
+      filters.dateTo = new Date(dateTo)
+    }
 
     onFiltersChange(filters)
   }
@@ -75,8 +92,11 @@ export function ContractLogFilters({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Operation Filter */}
         <div>
-          <label className="block text-sm font-medium text-slate-300 mb-2">Operation</label>
+          <label htmlFor="contract-log-operation" className="block text-sm font-medium text-slate-300 mb-2">
+            Operation
+          </label>
           <select
+            id="contract-log-operation"
             value={selectedOperation}
             onChange={e => setSelectedOperation(e.target.value as ContractOperation | '')}
             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -92,10 +112,13 @@ export function ContractLogFilters({
 
         {/* Status Filter */}
         <div>
-          <label className="block text-sm font-medium text-slate-300 mb-2">Status</label>
+          <label htmlFor="contract-log-status" className="block text-sm font-medium text-slate-300 mb-2">
+            Status
+          </label>
           <select
+            id="contract-log-status"
             value={selectedStatus}
-            onChange={e => setSelectedStatus(e.target.value as any)}
+            onChange={e => setSelectedStatus(e.target.value as LogEntryStatus | '')}
             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="">All Statuses</option>
@@ -107,8 +130,11 @@ export function ContractLogFilters({
 
         {/* Date From */}
         <div>
-          <label className="block text-sm font-medium text-slate-300 mb-2">From Date</label>
+          <label htmlFor="contract-log-date-from" className="block text-sm font-medium text-slate-300 mb-2">
+            From Date
+          </label>
           <input
+            id="contract-log-date-from"
             type="date"
             value={dateFrom}
             onChange={e => setDateFrom(e.target.value)}
@@ -118,8 +144,11 @@ export function ContractLogFilters({
 
         {/* Date To */}
         <div>
-          <label className="block text-sm font-medium text-slate-300 mb-2">To Date</label>
+          <label htmlFor="contract-log-date-to" className="block text-sm font-medium text-slate-300 mb-2">
+            To Date
+          </label>
           <input
+            id="contract-log-date-to"
             type="date"
             value={dateTo}
             onChange={e => setDateTo(e.target.value)}
