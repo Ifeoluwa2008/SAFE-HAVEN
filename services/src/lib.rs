@@ -1,38 +1,37 @@
-/// Safe Haven Services Library
-///
-/// This library contains all core service implementations and can be used
-/// for integration testing and documentation.
-
-pub mod config;
-pub mod ddos_protection;
 /// SAFE-HAVEN Backend Library
 ///
 /// Provides core modules for:
-/// - Rate limiting and DDoS protection
+/// - Fine-grained access control (issue #1122)
+/// - Hash-chained audit logging (issue #1123)
+/// - Rate limiting and DDoS protection (issue #1124)
 /// - Synthetic monitoring and testing
 /// - Performance tracking and regression detection
-
+pub mod access_control;
+pub mod audit_log;
 pub mod config;
+pub mod ddos_protection;
 pub mod handlers;
 pub mod middleware;
 pub mod models;
 pub mod rate_limit;
+pub mod synthetic_monitoring;
+pub mod synthetic_monitoring_api;
+pub mod synthetic_tests;
 
 #[cfg(test)]
 pub mod tests;
-pub mod ddos_protection;
-pub mod synthetic_monitoring;
-pub mod synthetic_tests;
-pub mod synthetic_monitoring_api;
 
+use audit_log::AuditLog;
 use ddos_protection::DdosProtectionState;
 use rate_limit::RateLimiter;
-use synthetic_monitoring::SyntheticMonitoringSystem;
 use std::sync::Arc;
+use synthetic_monitoring::SyntheticMonitoringSystem;
 
 /// Main application state shared across all handlers
 pub struct AppState {
     pub rate_limiter: Arc<RateLimiter>,
     pub ddos_state: Arc<DdosProtectionState>,
     pub monitoring_system: Arc<SyntheticMonitoringSystem>,
+    /// Hash-chained audit log for security-relevant events (issue #1123).
+    pub audit_log: Arc<AuditLog>,
 }

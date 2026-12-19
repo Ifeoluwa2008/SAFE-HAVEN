@@ -1,42 +1,16 @@
-use axum::{
-    extract::State,
-    http::{Request, StatusCode},
-    middleware::Next,
-    response::{IntoResponse, Response},
-    routing::get,
-    Json, Router,
-};
+use axum::{routing::get, Router};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
-use tracing_subscriber;
 
+use safe_haven_backend::audit_log::AuditLog;
 use safe_haven_backend::config;
+use safe_haven_backend::ddos_protection;
 use safe_haven_backend::handlers;
 use safe_haven_backend::middleware as app_middleware;
-use safe_haven_backend::models;
-use safe_haven_backend::rate_limit;
-use safe_haven_backend::ddos_protection::{self, DdosProtectionState};
-use safe_haven_backend::{
-    config::Config,
-    ddos_protection::init_ddos_protection,
-    handlers,
-    middleware::ddos_protection as ddos_protection_middleware,
-    rate_limit::RateLimiter,
-    synthetic_monitoring::SyntheticMonitoringSystem,
-    AppState,
-};
-mod config;
-mod handlers;
-mod middleware;
-mod models;
-mod rate_limit;
-mod ddos_protection;
-pub mod key_management;
-
-use config::Config;
-use ddos_protection::{DdosProtectionState, init_ddos_protection};
-use rate_limit::RateLimiter;
+use safe_haven_backend::rate_limit::RateLimiter;
+use safe_haven_backend::synthetic_monitoring::SyntheticMonitoringSystem;
+use safe_haven_backend::AppState;
 
 #[tokio::main]
 async fn main() {
@@ -86,12 +60,12 @@ async fn main() {
         .layer(axum::middleware::from_fn_with_state(
             ddos_state.clone(),
             app_middleware::ddos_protection,
-            ddos_protection_middleware,
         ))
         .with_state(Arc::new(AppState {
             rate_limiter,
             ddos_state,
             monitoring_system,
+            audit_log: Arc::new(AuditLog::default()),
         }));
 
     // Run server
