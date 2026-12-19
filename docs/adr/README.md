@@ -15,6 +15,9 @@ accidentally.
 | [ADR-003](ADR-003-admin-transfer-and-renunciation.md) | Two-step admin transfer and permanent renunciation | Accepted |
 | [ADR-004](ADR-004-wasm-size-budget.md) | WASM size budget and optimization pipeline | Accepted |
 | [ADR-005](ADR-005-early-exit-penalty-model.md) | Early-exit penalty model and fee recipient | Accepted |
+| [ADR-006](ADR-006-realtime-updates-and-event-indexing.md) | Real-time updates: WebSocket fast-path with polling safety net, indexed event retrieval | Accepted |
+| [ADR-007](ADR-007-interactive-api-documentation.md) | Interactive API documentation from a checked-in OpenAPI spec | Accepted |
+| [ADR-008](ADR-008-quantum-safe-cryptography.md) | Quantum-safe deposit authorization and metadata | Accepted |
 
 [ADR template](template.md)
 
