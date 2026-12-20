@@ -18,6 +18,9 @@ mod events;
 mod mev_detection;
 mod mev_integration;
 mod mev_recovery_precision;
+mod nft;
+mod pq;
+mod soc_cache;
 mod merkle;
 mod merkle_utils;
 mod storage;
@@ -43,6 +46,9 @@ pub use types::{
 };
 pub use pq::{ML_DSA_PUBLIC_KEY_BYTES, ML_DSA_SIGNATURE_BYTES};
 
+pub use soc_cache::{
+    CacheStats, DepositSummary, DepositorSummary, SocAlert, SocConfig,
+};
 pub use contract::SafeHaven;
 pub use contract::SafeHavenClient;
 
