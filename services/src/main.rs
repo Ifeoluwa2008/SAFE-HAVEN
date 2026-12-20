@@ -1,6 +1,16 @@
 use axum::{routing::get, Router};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tower_http::cors::{Any, CorsLayer};
+
+use safe_haven_backend::audit_log::AuditLog;
+use safe_haven_backend::config;
+use safe_haven_backend::ddos_protection;
+use safe_haven_backend::handlers;
+use safe_haven_backend::middleware as app_middleware;
+use safe_haven_backend::rate_limit::RateLimiter;
+use safe_haven_backend::synthetic_monitoring::SyntheticMonitoringSystem;
+use safe_haven_backend::AppState;
 use tower_http::cors::CorsLayer;
 use axum::{middleware, routing::get, Router};
 use safe_haven_backend::{
@@ -57,6 +67,7 @@ async fn main() {
         .layer(CorsLayer::permissive())
         .layer(middleware::from_fn_with_state(
             ddos_state.clone(),
+            app_middleware::ddos_protection,
             ddos_protection,
             ddos_protection_middleware,
         ))
@@ -64,6 +75,7 @@ async fn main() {
             rate_limiter,
             ddos_state,
             monitoring_system,
+            audit_log: Arc::new(AuditLog::default()),
         }));
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
