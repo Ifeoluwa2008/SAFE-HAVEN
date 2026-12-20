@@ -151,14 +151,23 @@ pub fn add_active_deposit_id(env: &Env, depositor: &Address, deposit_id: u32) {
 /// Remove `deposit_id` from the active ID list for `depositor`. Called
 /// immediately after a deposit entry is removed from storage.
 pub fn remove_active_deposit_id(env: &Env, depositor: &Address, deposit_id: u32) {
-    let ids = get_active_ids(env, depositor);
-    let mut new_ids: Vec<u32> = Vec::new(env);
-    for id in ids.iter() {
-        if id != deposit_id {
-            new_ids.push_back(id);
+    // Issue #1131: swap-remove instead of rebuilding the whole Vec.
+    // The active-id list is a set (order is not meaningful to callers:
+    // get_deposit_ids / voting-power / summaries all treat it as such), so
+    // moving the last id into the removed slot is O(1) writes after the
+    // scan instead of O(n) pushes into a fresh allocation.
+    let mut ids = get_active_ids(env, depositor);
+    for i in 0..ids.len() {
+        if ids.get(i) == Some(deposit_id) {
+            if let Some(last) = ids.pop_back() {
+                if i < ids.len() {
+                    ids.set(i, last);
+                }
+            }
+            save_active_ids(env, depositor, &ids);
+            return;
         }
     }
-    save_active_ids(env, depositor, &new_ids);
 }
 
 /// O(1) single storage read — returns all active deposit IDs for
@@ -214,9 +223,15 @@ pub fn set_deposit(env: &Env, depositor: &Address, deposit_id: u32, entry: &Vaul
 }
 
 pub fn get_deposit(env: &Env, depositor: &Address, deposit_id: u32) -> Option<VaultEntry> {
+    // Issue #1131: only pay the TTL-extend write when the entry is actually
+    // approaching expiry. Extending on every read turned a read into a
+    // write (rent + footprint) for no benefit while TTL was already ample.
+    // Read-only callers should prefer get_deposit_readonly, which never writes.
     let key = VaultKey::Deposit(depositor.clone(), deposit_id);
     let entry: Option<VaultEntry> = env.storage().persistent().get(&key);
-    if entry.is_some() {
+    if entry.is_some()
+        && env.storage().persistent().get_ttl(&key) < BUMP_THRESHOLD
+    {
         env.storage()
             .persistent()
             .extend_ttl(&key, BUMP_THRESHOLD, BUMP_TARGET);
