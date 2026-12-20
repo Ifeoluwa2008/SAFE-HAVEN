@@ -3,7 +3,8 @@
 //  Continuously fetches and delivers the native XLM balance for
 //  a connected wallet. Supports:
 //    • 5-second polling (default)
-//    • Optional WebSocket fast-path (falls back to polling)
+//    • Optional WebSocket fast-path with heartbeat watchdog, bounded
+//      reconnect with exponential backoff, and polling as safety net
 //    • Page Visibility API — suspends when tab is hidden
 //    • At-most-one in-flight request guard (AbortController)
 //    • Debounced start on rapid address changes
@@ -40,6 +41,16 @@ export interface BalanceSyncOptions {
   horizonUrl?: string
   /** Soroban RPC URL used for WebSocket capability check — defaults to CONFIG.RPC_URL */
   rpcUrl?: string
+  /**
+   * Silence budget for an open WebSocket (default: 30000). If no message
+   * arrives within this window the socket is treated as stalled, polling
+   * resumes, and a reconnect is attempted.
+   */
+  wsHeartbeatTimeoutMs?: number
+  /** Base delay for WebSocket reconnect backoff (default: 1000) */
+  wsReconnectBaseDelayMs?: number
+  /** Maximum WebSocket reconnect attempts before polling-only (default: 5) */
+  wsReconnectMaxAttempts?: number
 }
 
 // ----------------------------------------------------------------
@@ -60,6 +71,9 @@ const DEFAULT_OPTIONS: Required<BalanceSyncOptions> = {
   debounceMs: 300,
   horizonUrl: CONFIG.HORIZON_URL,
   rpcUrl: CONFIG.RPC_URL,
+  wsHeartbeatTimeoutMs: 30_000,
+  wsReconnectBaseDelayMs: 1_000,
+  wsReconnectMaxAttempts: 5,
 }
 
 // ----------------------------------------------------------------
@@ -77,6 +91,10 @@ let _currentAddress:       string | null                        = null
 let _callbacks:            BalanceSyncCallbacks | null          = null
 let _options:              Required<BalanceSyncOptions>         = { ...DEFAULT_OPTIONS }
 let _visibilityRegistered: boolean                              = false
+let _wsWatchdogTimer:      ReturnType<typeof setTimeout> | null  = null
+let _wsReconnectTimer:     ReturnType<typeof setTimeout> | null  = null
+let _wsReconnectAttempts:  number                                = 0
+let _pendingRefresh:       boolean                               = false
 
 // ----------------------------------------------------------------
 //  Horizon response parsing
@@ -99,7 +117,7 @@ function parseNativeBalance(data: HorizonAccount): string {
  * - AbortError → silently swallowed (stopSync was called; not a real failure)
  * - Other errors → increments failure counter, calls onError
  */
-async function _fetchAndNotify(address: string): Promise<void> {
+async function _fetchOnce(address: string): Promise<void> {
   // Create a fresh abort controller for this request
   const controller = new AbortController()
   _abortController = controller
@@ -146,6 +164,25 @@ async function _fetchAndNotify(address: string): Promise<void> {
   }
 }
 
+/**
+ * Fetch with refresh coalescing: a refresh requested while a fetch is in
+ * flight (e.g. a burst of WebSocket account-change events) queues exactly
+ * one follow-up fetch instead of being dropped, so the balance cannot be
+ * left stale until the next poll/event.
+ */
+async function _fetchAndNotify(address: string): Promise<void> {
+  if (_abortController) {
+    _pendingRefresh = true
+    return
+  }
+  await _fetchOnce(address)
+  while (_pendingRefresh && _currentAddress === address && !_paused) {
+    _pendingRefresh = false
+    await _fetchOnce(address)
+  }
+  _pendingRefresh = false
+}
+
 // ----------------------------------------------------------------
 //  Page Visibility API handler
 // ----------------------------------------------------------------
@@ -156,7 +193,7 @@ function _onVisibilityChange(): void {
   } else {
     _paused = false
     // Resume immediately: trigger a fetch now without waiting for the next tick
-    if (_currentAddress && !_abortController) {
+    if (_currentAddress) {
       void _fetchAndNotify(_currentAddress)
     }
   }
@@ -166,13 +203,26 @@ function _onVisibilityChange(): void {
 //  Poller
 // ----------------------------------------------------------------
 
+function _stopPoller(): void {
+  _stopPoller()
+  _clearWsWatchdog()
+  if (_wsReconnectTimer !== null) {
+    clearTimeout(_wsReconnectTimer)
+    _wsReconnectTimer = null
+  }
+  _wsReconnectAttempts = 0
+  _pendingRefresh = false
+}
+
 function _startPoller(
   address: string,
   intervalMs: number,
 ): void {
+  // Idempotent: error+close (or watchdog+close) must not stack pollers.
+  _stopPoller()
   _pollTimer = setInterval(() => {
-    if (_paused) return          // tab hidden — skip
-    if (_abortController) return // previous fetch still in flight — skip
+    if (_paused) return // tab hidden — skip
+    // A tick during an in-flight fetch queues one follow-up (coalesced).
     void _fetchAndNotify(address)
   }, intervalMs)
 }
@@ -236,6 +286,53 @@ export async function checkWebSocketCapability(rpcUrl: string): Promise<boolean>
 //  WebSocket subscription (optional fast-path)
 // ----------------------------------------------------------------
 
+function _clearWsWatchdog(): void {
+  if (_wsWatchdogTimer !== null) {
+    clearTimeout(_wsWatchdogTimer)
+    _wsWatchdogTimer = null
+  }
+}
+
+function _armWsWatchdog(address: string, ws: WebSocket): void {
+  _clearWsWatchdog()
+  _wsWatchdogTimer = setTimeout(() => {
+    _wsWatchdogTimer = null
+    if (_ws !== ws || _currentAddress !== address) return
+    // Open but silent: the socket is stalled, not healthy. Close it and
+    // let the close handler resume polling + schedule a reconnect.
+    console.warn('[balanceSyncService] WebSocket heartbeat timeout, reconnecting')
+    try { ws.close(4000) } catch { /* ignore */ }
+    _handleWsDrop(address, ws, 'heartbeat timeout')
+  }, _options.wsHeartbeatTimeoutMs)
+}
+
+function _scheduleWsReconnect(address: string): void {
+  if (_wsReconnectTimer !== null) return
+  if (_wsReconnectAttempts >= _options.wsReconnectMaxAttempts) return
+  const delay = Math.min(
+    _options.wsReconnectBaseDelayMs * 2 ** _wsReconnectAttempts,
+    30_000,
+  )
+  _wsReconnectAttempts += 1
+  _wsReconnectTimer = setTimeout(() => {
+    _wsReconnectTimer = null
+    if (_currentAddress !== address || _ws !== null) return
+    _startWebSocket(address)
+  }, delay)
+}
+
+function _handleWsDrop(address: string, ws: WebSocket, reason: string): void {
+  // Only the current socket may trigger fallback; a stale socket's
+  // error+close pair must not stack pollers or reconnect timers.
+  if (_ws !== ws) return
+  console.warn(`[balanceSyncService] WebSocket ${reason}, falling back to polling`)
+  _ws = null
+  _clearWsWatchdog()
+  if (_currentAddress !== address) return
+  _startPoller(address, _options.pollIntervalMs)
+  _scheduleWsReconnect(address)
+}
+
 function _startWebSocket(address: string): void {
   const wsUrl = _options.rpcUrl
     .replace(/^https:\/\//, 'wss://')
@@ -247,12 +344,18 @@ function _startWebSocket(address: string): void {
   } catch (e) {
     console.warn('[balanceSyncService] WebSocket construction failed, falling back to polling:', e)
     _startPoller(address, _options.pollIntervalMs)
+    _scheduleWsReconnect(address)
     return
   }
 
   _ws = ws
 
   ws.addEventListener('open', () => {
+    if (_ws !== ws) return
+    _wsReconnectAttempts = 0
+    // The fast-path is live again; polling was only a safety net.
+    _stopPoller()
+    _armWsWatchdog(address, ws)
     try {
       ws.send(JSON.stringify({
         jsonrpc: '2.0',
@@ -266,35 +369,33 @@ function _startWebSocket(address: string): void {
   })
 
   ws.addEventListener('message', (event: MessageEvent) => {
+    if (_ws !== ws) return
+    _armWsWatchdog(address, ws)
     try {
       const data = JSON.parse(event.data as string) as Record<string, unknown>
-      // Trigger a balance fetch on account-change events for the current address
+      // Trigger a balance fetch on account-change events for the current
+      // address; bursts coalesce into one follow-up fetch.
       if (
         data['type'] === 'account' &&
         (data['account'] === address || data['id'] === address) &&
         _currentAddress === address
       ) {
-        if (!_abortController) {
-          void _fetchAndNotify(address)
-        }
+        void _fetchAndNotify(address)
       }
     } catch {
       // Unparseable message — ignore
     }
   })
 
-  const fallbackToPolling = (reason: string): void => {
-    console.warn(`[balanceSyncService] WebSocket ${reason}, falling back to polling`)
-    _ws = null
-    _startPoller(address, _options.pollIntervalMs)
-  }
-
-  ws.addEventListener('error', () => fallbackToPolling('error'))
+  ws.addEventListener('error', () => _handleWsDrop(address, ws, 'error'))
 
   ws.addEventListener('close', (event: CloseEvent) => {
     if (event.code !== 1000) {
-      // Unexpected close — fall back to polling
-      fallbackToPolling(`closed unexpectedly (code ${event.code})`)
+      // Unexpected close — fall back to polling and reconnect with backoff.
+      _handleWsDrop(address, ws, `closed unexpectedly (code ${event.code})`)
+    } else if (_ws === ws) {
+      _ws = null
+      _clearWsWatchdog()
     }
   })
 }
@@ -425,10 +526,6 @@ export async function refreshBalance(): Promise<void> {
     throw new Error('[balanceSyncService] refreshBalance() called with no active sync session')
   }
 
-  // If a fetch is already in flight, let it finish — don't stack another one
-  if (_abortController !== null) {
-    return
-  }
-
+  // If a fetch is already in flight, queue one coalesced follow-up.
   await _fetchAndNotify(_currentAddress)
 }
