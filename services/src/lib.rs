@@ -6,6 +6,8 @@
 /// - Rate limiting and DDoS protection (issue #1124)
 /// - Synthetic monitoring and testing
 /// - Performance tracking and regression detection
+/// - Security framework: privacy analytics, incident response,
+///   formal verification and threat modeling (`security`, #1126–#1129)
 pub mod access_control;
 pub mod audit_log;
 
@@ -16,6 +18,13 @@ pub mod handlers;
 pub mod middleware;
 pub mod models;
 pub mod rate_limit;
+pub mod security;
+pub mod synthetic_monitoring;
+pub mod synthetic_monitoring_api;
+pub mod synthetic_tests;
+
+#[cfg(test)]
+pub mod tests;
 pub mod synthetic_monitoring;
 pub mod synthetic_monitoring_api;
 pub mod synthetic_tests;
