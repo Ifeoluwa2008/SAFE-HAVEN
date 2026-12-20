@@ -37,6 +37,10 @@ rstest = "0.18"
 name = "safe_haven_backend"
 path = "src/lib.rs"
 
+[[bench]]
+name = "rate_limit_bench"
+harness = false
+
 [profile.release]
 opt-level = 3
 lto = true

@@ -193,6 +193,7 @@ impl RateLimiter {
         self.ddos_config
             .blacklisted_ranges
             .iter()
+            .any(|range| ip_in_range(ip, range))
             .any(|entry| ip_in_cidr(ip, entry))
     }
 
@@ -222,6 +223,28 @@ impl RateLimiter {
     }
 }
 
+/// Whether `ip` falls inside a blacklist entry: either CIDR notation
+/// (`198.51.100.0/24`) or a plain address prefix (`198.51.100.`).
+fn ip_in_range(ip: IpAddr, range: &str) -> bool {
+    if let Some((base, prefix)) = range.split_once('/') {
+        if let (IpAddr::V4(ip4), Ok(base4), Ok(prefix_len)) = (
+            ip,
+            base.parse::<std::net::Ipv4Addr>(),
+            prefix.parse::<u32>(),
+        ) {
+            if prefix_len > 32 {
+                return false;
+            }
+            let mask: u32 = if prefix_len == 0 {
+                0
+            } else {
+                u32::MAX << (32 - prefix_len)
+            };
+            return (u32::from(ip4) & mask) == (u32::from(base4) & mask);
+        }
+        return false;
+    }
+    ip.to_string().starts_with(range)
 /// Shared fixed-window counter with bounded map growth.
 fn check_window<K: std::hash::Hash + Eq + Clone>(
     entries: &mut HashMap<K, (Instant, u32)>,

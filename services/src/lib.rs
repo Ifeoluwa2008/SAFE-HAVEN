@@ -1,3 +1,4 @@
+/// Safe Haven Services Library
 /// SAFE-HAVEN Backend Library
 ///
 /// Provides core modules for:
@@ -18,6 +19,12 @@ pub mod handlers;
 pub mod middleware;
 pub mod models;
 pub mod rate_limit;
+pub mod synthetic_monitoring;
+pub mod synthetic_monitoring_api;
+pub mod synthetic_tests;
+
+#[cfg(test)]
+pub mod tests;
 pub mod security;
 pub mod synthetic_monitoring;
 pub mod synthetic_monitoring_api;
