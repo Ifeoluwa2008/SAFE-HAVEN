@@ -1,28 +1,28 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 interface ContractLogSearchProps {
+  query: string
+  onQueryChange: (query: string) => void
   onSearchChange: (query: string) => void
   placeholder?: string
 }
 
 export function ContractLogSearch({
+  query,
+  onQueryChange,
   onSearchChange,
   placeholder = 'Search by tx hash, initiator, parameters, or error...',
 }: ContractLogSearchProps) {
-  const [query, setQuery] = useState('')
+  const [draftQuery, setDraftQuery] = useState(query)
 
-  // Debounce the search to avoid excessive updates
   useEffect(() => {
-    const timer = setTimeout(() => {
-      onSearchChange(query)
-    }, 300)
+    setDraftQuery(query)
+  }, [query])
 
-    return () => clearTimeout(timer)
-  }, [query, onSearchChange])
-
-  const handleClear = useCallback(() => {
-    setQuery('')
-  }, [])
+  useEffect(() => {
+    const timer = globalThis.setTimeout(() => onSearchChange(draftQuery), 300)
+    return () => globalThis.clearTimeout(timer)
+  }, [draftQuery, onSearchChange])
 
   return (
     <div className="relative">
@@ -39,15 +39,22 @@ export function ContractLogSearch({
 
         <input
           type="text"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
+          value={draftQuery}
+          onChange={e => {
+            setDraftQuery(e.target.value)
+            onQueryChange(e.target.value)
+          }}
           placeholder={placeholder}
+          aria-label="Search contract logs"
           className="flex-1 bg-transparent border-none outline-none text-slate-200 placeholder-slate-500 text-sm"
         />
 
         {query && (
           <button
-            onClick={handleClear}
+            onClick={() => {
+              setDraftQuery('')
+              onQueryChange('')
+            }}
             className="text-slate-400 hover:text-slate-300 transition-colors"
             aria-label="Clear search"
           >

@@ -8,6 +8,8 @@
 /// - Performance tracking and regression detection
 pub mod access_control;
 pub mod audit_log;
+
+pub mod budget_tracking;
 pub mod config;
 pub mod ddos_protection;
 pub mod handlers;
@@ -20,6 +22,13 @@ pub mod synthetic_tests;
 
 #[cfg(test)]
 pub mod tests;
+pub mod sharding;
+
+#[cfg(test)]
+pub mod tests;
+pub mod synthetic_monitoring;
+pub mod synthetic_tests;
+pub mod synthetic_monitoring_api;
 
 use audit_log::AuditLog;
 use ddos_protection::DdosProtectionState;

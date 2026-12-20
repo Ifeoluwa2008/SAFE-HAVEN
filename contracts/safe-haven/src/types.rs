@@ -1,4 +1,3 @@
-use soroban_sdk::{contracttype, Address, Bytes};
 use soroban_sdk::{contracttype, Address, Bytes, BytesN, String, Vec};
 
 pub const MAX_DEPOSIT_AMOUNT: i128 = 1_000_000_000_000_000;
@@ -149,6 +148,14 @@ pub enum VaultKey {
     RewardsPoolGeneration,
     /// Pool generation claimed by each staker
     StakerRewardsClaimedGeneration(Address),
+    // Issues #1130-#1132 — SOC tooling and query cache (see soc_cache.rs).
+    // Alert slots are a fixed ring: SocAlert(id % 64).
+    SocConfig,
+    SocAlertCounter,
+    SocAlert(u32),
+    SocActorWindow(Address),
+    DepositSummaryCache(Address, u32),
+    CacheStats,
 }
 
 #[contracttype]

@@ -52,6 +52,14 @@ Soroban CLI guide:
 
 ---
 
+### I Want to Try the HTTP API Interactively
+**Start here**: [`API_INTERACTIVE.md`](./API_INTERACTIVE.md) (live examples)
+
+- OpenAPI 3.1 spec: [`openapi.yaml`](./openapi.yaml) — render with Redoc or Swagger UI
+- Copy-paste curl/JavaScript examples with expected responses, including deprecation and error cases
+
+---
+
 ### I'm Testing or Contributing
 **Start here**: [`API_TESTING_GUIDE.md`](./API_TESTING_GUIDE.md)
 

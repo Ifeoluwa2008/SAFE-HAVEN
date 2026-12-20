@@ -1,0 +1,136 @@
+openapi: 3.1.0
+info:
+  title: SAFE-HAVEN HTTP API
+  version: 2.0.0
+  description: |
+    Versioned HTTP API served by the Rust backend (`src/api/routes.rs`).
+    Routes live under `/api/{version}`; `v2` is current and `v1` is
+    deprecated but still served. Deprecated responses carry
+    `Deprecation: true` and a `Sunset` header. Every response carries
+    `X-API-Version`.
+
+    The Soroban contract interface itself is documented in
+    `API_COMPREHENSIVE.md`; this spec covers the HTTP surface and can be
+    rendered interactively (see `API_INTERACTIVE.md`).
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+paths:
+  /api/{version}/health:
+    get:
+      summary: Health check
+      operationId: getHealth
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: Service is healthy
+          headers:
+            X-API-Version:
+              $ref: '#/components/headers/XApiVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              examples:
+                current:
+                  summary: Current version
+                  value: { status: ok, version: v2 }
+                deprecated:
+                  summary: Deprecated version (still served)
+                  value: { status: ok, version: v1 }
+        '404':
+          $ref: '#/components/responses/UnsupportedVersion'
+  /api/{version}/version:
+    get:
+      summary: API version information
+      operationId: getVersionInfo
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: Version metadata and deprecation policy
+          headers:
+            X-API-Version:
+              $ref: '#/components/headers/XApiVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionInfo'
+              examples:
+                current:
+                  summary: Current version
+                  value:
+                    version: v2
+                    current: v2
+                    supported: [v1, v2]
+                    deprecated: false
+                    deprecation_policy: >-
+                      API versions are URL-based (/api/{version}/...). At
+                      most two versions are supported at once. When a new
+                      major version is released, the previous version is
+                      marked deprecated and remains available for 6 months
+                      before removal. Deprecated responses include
+                      Deprecation and Sunset headers.
+        '404':
+          $ref: '#/components/responses/UnsupportedVersion'
+components:
+  parameters:
+    ApiVersion:
+      name: version
+      in: path
+      required: true
+      description: API major version segment.
+      schema:
+        type: string
+        enum: [v1, v2]
+      examples:
+        current: { summary: Current, value: v2 }
+        deprecated: { summary: Deprecated, value: v1 }
+  headers:
+    XApiVersion:
+      description: Resolved API version for this response.
+      schema: { type: string, example: v2 }
+  responses:
+    UnsupportedVersion:
+      description: Requested API version is not supported
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/UnsupportedVersionError'
+          examples:
+            unsupported:
+              summary: Unsupported version requested
+              value:
+                error: unsupported_api_version
+                requested: v9
+                supported: [v1, v2]
+  schemas:
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status: { type: string, example: ok }
+        version: { type: string, example: v2 }
+    VersionInfo:
+      type: object
+      required: [version, current, supported, deprecated, deprecation_policy]
+      properties:
+        version: { type: string, example: v2 }
+        current: { type: string, example: v2 }
+        supported:
+          type: array
+          items: { type: string }
+          example: [v1, v2]
+        deprecated: { type: boolean, example: false }
+        deprecation_policy: { type: string }
+    UnsupportedVersionError:
+      type: object
+      required: [error, requested, supported]
+      properties:
+        error: { type: string, example: unsupported_api_version }
+        requested: { type: string, example: v9 }
+        supported:
+          type: array
+          items: { type: string }
+          example: [v1, v2]
