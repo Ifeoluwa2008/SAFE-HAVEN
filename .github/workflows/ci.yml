@@ -265,3 +265,33 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ matrix.toolchain }}
+
+  # ----------------------------------------------------------------
+  #  Security Audit Checklist (issue #1112)
+  # ----------------------------------------------------------------
+  security-checklist:
+    name: Security Audit Checklist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run automated security audit checks
+        run: python3 scripts/security_audit_check.py
+
+  # ----------------------------------------------------------------
+  #  Benchmarks (issue #1111)
+  # ----------------------------------------------------------------
+  benchmarks:
+    name: Benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Compile benchmark suites
+        run: |
+          cargo bench -p safe-haven --bench contract_bench --no-run
+          cargo bench -p safe-haven-backend --bench rate_limit_bench --no-run
+      - name: Run contract benchmarks (resource-cost ceilings)
+        run: cargo bench -p safe-haven --bench contract_bench -- 3
+      - name: Run backend benchmarks (throughput floor)
+        run: cargo bench -p safe-haven-backend --bench rate_limit_bench -- 20000

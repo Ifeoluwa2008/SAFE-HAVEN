@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDepositIds, getDepositBatch, getLedgerTime, getVault, getTimeRemaining } from '../lib/stellar'
 import type { Deposit } from '../types'
+import { processInBatches } from '../lib/batch'
+import { cacheDeposits, readCachedDeposits } from '../lib/depositDb'
 
 // How often to re-anchor all countdowns against chain time (ms).
 const RESYNC_INTERVAL_MS = 30_000
@@ -41,6 +43,13 @@ export function useDeposits(depositorAddress: string | null): UseDepositsResult 
     setLoading(true)
     setError(null)
 
+    // Stale-while-revalidate (#1136/#1137): render the IndexedDB cache
+    // immediately (also the offline view), then replace it with chain
+    // state. Cached rows carry unlockVerified=false, so no withdrawal is
+    // offered from cache alone.
+    const cached = await readCachedDeposits(depositorAddress).catch(() => [])
+    if (!ctrl.signal.aborted && cached.length > 0) setDeposits(cached)
+
     try {
       const ids = await getDepositIds(depositorAddress)
       if (ctrl.signal.aborted) return
@@ -49,36 +58,47 @@ export function useDeposits(depositorAddress: string | null): UseDepositsResult 
       const now = await getLedgerTime()
       if (ctrl.signal.aborted) return
 
-      // Fetch all vault entries in batches (max 25 per call)
-      const batchSize = 25
-      const allDeposits: Deposit[] = []
-
-      for (let i = 0; i < ids.length; i += batchSize) {
-        const batch = ids.slice(i, i + batchSize)
+      // Batch processing (#1134): fetch vault entries in batches of 25
+      // (the contract call limit) with up to 4 batches in flight, instead
+      // of one sequential round-trip per batch for large deposit lists.
+      // A single failed batch no longer discards the rest.
+      let batchFailures = 0
+      const allDeposits = await processInBatches(ids, async (batch) => {
         const results = await getDepositBatch(depositorAddress, batch)
-        if (ctrl.signal.aborted) return
-
+        const deposits: Deposit[] = []
         for (let j = 0; j < results.length; j++) {
           const { entry } = results[j]
           if (entry) {
-            const timeRemaining = Math.max(0, entry.unlockTime - now)
-            allDeposits.push({
+            deposits.push({
               ...entry,
               depositId: batch[j],
-              timeRemaining,
+              timeRemaining: Math.max(0, entry.unlockTime - now),
               // Data came straight from a fresh getLedgerTime() call — already
               // chain-authoritative, so no re-verification needed.
               unlockVerified: true,
             })
           }
         }
-      }
+        return deposits
+      }, {
+        batchSize: 25,
+        concurrency: 4,
+        signal: ctrl.signal,
+        onBatchError: () => { batchFailures++ },
+      })
 
       if (ctrl.signal.aborted) return
       setDeposits(allDeposits)
+      if (batchFailures > 0) {
+        setError(`${batchFailures} deposit batch(es) failed to load; showing partial results`)
+      }
+      void cacheDeposits(depositorAddress, allDeposits).catch(() => undefined)
     } catch (e) {
       if (ctrl.signal.aborted) return
-      setError(e instanceof Error ? e.message : 'Failed to load deposits')
+      // Keep the cached view visible offline instead of blanking it.
+      if (cached.length === 0) {
+        setError(e instanceof Error ? e.message : 'Failed to load deposits')
+      }
     } finally {
       if (!ctrl.signal.aborted) setLoading(false)
     }

@@ -16,6 +16,18 @@ cargo fmt --all -- --check
 echo "==> [Rust] cargo clippy --all-targets --features testutils -- -D warnings"
 cargo clippy --all-targets --features testutils -- -D warnings
 
+# ── Secrets (issue #1125) ─────────────────────────────────────────────────────
+# Block a commit that stages a credential. Uses the same rules as CI
+# (.gitleaks.toml). If gitleaks is not installed, warn loudly instead of
+# silently skipping — CI will still catch it, but later.
+if command -v gitleaks >/dev/null 2>&1; then
+  echo "==> [Secrets] gitleaks protect --staged"
+  gitleaks protect --staged --config .gitleaks.toml --redact --verbose
+else
+  echo "WARNING: gitleaks not installed; staged-secret scan skipped." >&2
+  echo "         Install: https://github.com/gitleaks/gitleaks#installing" >&2
+fi
+
 # ── Frontend ──────────────────────────────────────────────────────────────────
 # Only run if frontend files are staged to avoid slowing down pure Rust commits.
 if git diff --cached --name-only | grep -q '^frontend/'; then

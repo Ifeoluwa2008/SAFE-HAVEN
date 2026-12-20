@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { Toaster } from 'react-hot-toast'
 import App from './App'
 import { validateConfig } from './config'
+import { registerServiceWorker } from './lib/pwa'
 import './index.css'
 
 // ============================================================
@@ -97,6 +98,8 @@ if (configErrors.length > 0) {
     </div>
   )
 } else {
+  // PWA offline shell (#1137); production only, see lib/pwa.ts.
+  void registerServiceWorker()
   // Config is valid — render the app normally
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

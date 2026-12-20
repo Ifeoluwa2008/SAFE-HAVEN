@@ -225,6 +225,42 @@ pub fn bulk_delete(
     Ok(result)
 }
 
+
+/// Batch processing for high-volume operations (issue #1134).
+///
+/// Processes `items` in bounded batches through `process`, reporting
+/// progress after each batch and collecting per-item errors instead of
+/// aborting the whole run on the first failure. This bounds the work
+/// (and memory) in flight at any moment for very large inputs, where
+/// validating/applying everything in one pass would hold the full
+/// result set and a single failure would lose all progress.
+pub fn process_in_batches<T, F>(
+    items: &[T],
+    batch_size: usize,
+    progress: Option<&BulkProgress>,
+    mut process: F,
+) -> BulkResult
+where
+    F: FnMut(&T) -> Result<(), String>,
+{
+    let batch_size = batch_size.max(1);
+    let mut result = BulkResult::new();
+    for (batch_index, batch) in items.chunks(batch_size).enumerate() {
+        for (offset, item) in batch.iter().enumerate() {
+            match process(item) {
+                Ok(()) => result.success_count += 1,
+                Err(message) => {
+                    result.record_error(batch_index * batch_size + offset, None, message)
+                }
+            }
+            if let Some(p) = progress {
+                p.advance();
+            }
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,5 +337,35 @@ mod tests {
         let result = bulk_create(&items, None).unwrap();
         assert_eq!(result.success_count, MAX_BULK_ITEMS);
         assert_eq!(result.failure_count, 0);
+    }
+    #[test]
+    fn batch_processing_bounds_batches_and_reports_progress() {
+        let items: Vec<i64> = (0..250).collect();
+        let progress = BulkProgress::new(items.len());
+        let mut batch_starts = Vec::new();
+        let result = process_in_batches(&items, 100, Some(&progress), |item| {
+            if item % 100 == 0 {
+                batch_starts.push(*item);
+            }
+            if *item == 137 {
+                Err("boom".to_string())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(batch_starts, vec![0, 100, 200]);
+        assert_eq!(result.success_count, 249);
+        assert_eq!(result.failure_count, 1);
+        assert_eq!(result.errors[0].index, 137);
+        assert!(progress.is_complete());
+    }
+
+    #[test]
+    fn batch_processing_handles_empty_and_zero_batch_size() {
+        let empty: Vec<i64> = Vec::new();
+        let result = process_in_batches(&empty, 0, None, |_| Ok(()));
+        assert_eq!(result.success_count, 0);
+        let result = process_in_batches(&[1, 2, 3], 0, None, |_| Ok(()));
+        assert_eq!(result.success_count, 3);
     }
 }

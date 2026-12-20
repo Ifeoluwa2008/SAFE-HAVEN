@@ -1,5 +1,8 @@
 use soroban_sdk::contracterror;
 
+/// Type alias for VaultError used throughout the codebase
+pub type SafeHavenError = VaultError;
+
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -73,6 +76,8 @@ pub enum VaultError {
     InvalidRenewableEnergyPercent = 35,
     /// Recipient address is invalid (zero address)
     InvalidRecipient = 36,
+    /// Sponsorship configuration error
+    InvalidSponsorshipConfig = 33,
     /// Carbon footprint arithmetic would overflow i128 (issue #77).
     /// Returned by the checked carbon calculation helpers.
     CarbonOverflow = 37,
@@ -88,4 +93,20 @@ pub enum VaultError {
     DuplicateBatchEntry = 40,
     /// A list or string input exceeded its documented bound (issue #1120).
     InputTooLong = 41,
+    /// Contract has not been initialized yet (issue #16).
+    NotInitialized = 39,
+    
+    // ============================================================
+    //  Merkle Allowlist Errors
+    // ============================================================
+    /// Allowlist not found
+    AllowlistNotFound = 40,
+    /// Allowlist is not active
+    AllowlistInactive = 41,
+    /// Merkle proof verification failed
+    ProofVerificationFailed = 42,
+    /// Proof address does not match the caller's address
+    ProofMismatch = 43,
+    /// Not authorized to perform governance operations
+    NotAdmin = 44,
 }
