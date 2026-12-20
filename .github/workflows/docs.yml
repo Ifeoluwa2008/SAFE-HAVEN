@@ -124,6 +124,19 @@ jobs:
           echo "✅ PR description is sufficiently detailed."
 
   # ----------------------------------------------------------------
+  #  Documentation tests — spec values must match the code (#1118)
+  # ----------------------------------------------------------------
+  documentation-tests:
+    name: Documentation Tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Run documentation accuracy tests
+        run: python3 -m unittest tests.test_documentation -v
+
+  # ----------------------------------------------------------------
   #  Check doc / code sync — every PR
   # ----------------------------------------------------------------
   check-doc-code-sync:

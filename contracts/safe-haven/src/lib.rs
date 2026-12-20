@@ -21,6 +21,7 @@ mod mev_integration;
 mod mev_recovery_precision;
 mod nft;
 mod pq;
+mod validation;
 mod soc_cache;
 mod merkle;
 mod merkle_utils;

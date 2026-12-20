@@ -1,6 +1,8 @@
 # Key Management
 
-The backend key-management module is in `services/src/key_management.rs`. It
+The backend key-management module is in `services/src/key_management.rs`
+and is exported as `safe_haven_backend::key_management` from the services
+library as well as used by the binary. It
 orchestrates non-exportable keys through the `HsmKeyProvider` interface,
 tracks immutable key versions and expiry metadata through `KeyRepository`, and
 requires every lifecycle change to be recorded by `KeyAuditSink`.
