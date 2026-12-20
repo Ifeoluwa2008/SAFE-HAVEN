@@ -24,6 +24,7 @@ React + TypeScript + Vite frontend for the [SAFE-HAVEN](../contracts/) Soroban s
 | 🌐 Network switcher | Toggle between testnet and mainnet with persistent selection |
 | 🛒 Buy Tokens | Fiat on-ramp via Ramp Network (buy XLM with fiat) |
 | 📊 Dashboard | Live view of all your deposits with countdown timers |
+| 🔎 Contract log search | Filter contract logs by operation, status, date range, and text; save named searches in this browser |
 | 🔑 Account recovery | Register a recovery contact and start a seven-day, verifiable recovery request |
 | 💰 Deposit | Lock any SEP-41 token with custom unlock time and penalty |
 | ⬆️ Withdraw | Claim unlocked tokens or cancel early with penalty |
