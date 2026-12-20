@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { Deposit } from '../types'
 import { formatUnlockDate, formatCountdown, formatBps, shortAddr, explorerAddrUrl, formatTokenWithUsd, formatPriceUpdate } from '../lib/format'
 import { usePrice } from '../hooks/usePrice'
@@ -11,7 +11,9 @@ interface DepositCardProps {
   txPending: boolean
 }
 
-export function DepositCard({ deposit, onWithdraw, onCancel, txPending }: DepositCardProps) {
+// Memoized (#1135): with large deposit lists, the 1s countdown ticker
+// re-renders the dashboard; unchanged cards should not re-render with it.
+export const DepositCard = memo(function DepositCard({ deposit, onWithdraw, onCancel, txPending }: DepositCardProps) {
   const [showDetails, setShowDetails] = useState(false)
   const { getPrice } = usePrice()
 
@@ -156,4 +158,4 @@ export function DepositCard({ deposit, onWithdraw, onCancel, txPending }: Deposi
       </div>
     </div>
   )
-}
+})

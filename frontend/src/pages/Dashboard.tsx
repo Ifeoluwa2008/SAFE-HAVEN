@@ -8,7 +8,7 @@ import { WithdrawalConfirmation } from '../components/WithdrawalConfirmation'
 import { buildWithdraw, buildCancelDeposit, submitTx } from '../lib/stellar'
 import { shortAddr } from '../lib/format'
 import type { TxStatus, Deposit } from '../types'
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 
 interface DashboardProps {
@@ -29,23 +29,47 @@ export function Dashboard({ contractInfo }: DashboardProps) {
   const [pendingDeposit, setPendingDeposit] = useState<Deposit | null>(null)
   const [pendingAction, setPendingAction] = useState<'withdraw' | 'cancel' | null>(null)
 
-  async function handleWithdraw(depositId: number) {
+  // Stable handlers (#1135) so memoized DepositCards do not re-render
+  // on every dashboard render.
+  const handleWithdraw = useCallback((depositId: number) => {
     const deposit = deposits.find(d => d.depositId === depositId)
     if (!deposit) return
-    
     setPendingDeposit(deposit)
     setPendingAction('withdraw')
     setShowConfirmation(true)
-  }
+  }, [deposits])
 
-  async function handleCancel(depositId: number) {
+  const handleCancel = useCallback((depositId: number) => {
     const deposit = deposits.find(d => d.depositId === depositId)
     if (!deposit) return
-    
     setPendingDeposit(deposit)
     setPendingAction('cancel')
     setShowConfirmation(true)
-  }
+  }, [deposits])
+
+  // Incremental rendering for large datasets (#1135): mount cards in
+  // pages of 24 as the sentinel scrolls into view, instead of mounting
+  // every DepositCard (and its price hook) up front.
+  const PAGE_SIZE = 24
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => { setVisibleCount(PAGE_SIZE) }, [wallet?.address])
+  useEffect(() => {
+    const sentinel = sentinelRef.current
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setVisibleCount((count) => Math.min(count + PAGE_SIZE, deposits.length))
+      }
+    }, { rootMargin: '400px' })
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [deposits.length])
+  const visibleDeposits = useMemo(() => deposits.slice(0, visibleCount), [deposits, visibleCount])
+  const stats = useMemo(() => ({
+    unlocked: deposits.filter(d => d.timeRemaining === 0 && d.unlockVerified).length,
+    locked: deposits.filter(d => d.timeRemaining === null || d.timeRemaining > 0 || !d.unlockVerified).length,
+  }), [deposits])
 
   async function handleConfirmWithdrawal() {
     if (!wallet || !pendingDeposit || !pendingAction) return
@@ -215,8 +239,8 @@ export function Dashboard({ contractInfo }: DashboardProps) {
           ) : (
             <>
               <StatCard label="Your Deposits" value={String(deposits.length)} />
-              <StatCard label="Unlocked" value={String(deposits.filter(d => d.timeRemaining === 0 && d.unlockVerified).length)} accent="green" />
-              <StatCard label="Locked" value={String(deposits.filter(d => d.timeRemaining === null || d.timeRemaining > 0 || !d.unlockVerified).length)} accent="yellow" />
+              <StatCard label="Unlocked" value={String(stats.unlocked)} accent="green" />
+              <StatCard label="Locked" value={String(stats.locked)} accent="yellow" />
               <StatCard label="Total Depositors" value={contractInfo.depositorCount > 0 ? String(contractInfo.depositorCount) : '–'} />
             </>
           )}
@@ -267,17 +291,29 @@ export function Dashboard({ contractInfo }: DashboardProps) {
               <p className="text-slate-500 text-xs md:text-sm mt-3">Use the Deposit tab to lock your first tokens.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4">
-              {deposits.map((d) => (
-                <DepositCard
-                  key={d.depositId}
-                  deposit={d}
-                  onWithdraw={handleWithdraw}
-                  onCancel={handleCancel}
-                  txPending={pendingId === d.depositId}
-                />
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4">
+                {visibleDeposits.map((d) => (
+                  <DepositCard
+                    key={d.depositId}
+                    deposit={d}
+                    onWithdraw={handleWithdraw}
+                    onCancel={handleCancel}
+                    txPending={pendingId === d.depositId}
+                  />
+                ))}
+              </div>
+              {visibleCount < deposits.length && (
+                <div ref={sentinelRef} className="py-4 text-center">
+                  <button
+                    className="btn-secondary text-xs px-3 py-1.5"
+                    onClick={() => setVisibleCount((count) => Math.min(count + PAGE_SIZE, deposits.length))}
+                  >
+                    Show more vaults ({deposits.length - visibleCount} remaining)
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

@@ -327,3 +327,38 @@ describe('checkWebSocketCapability', () => {
     expect(result).toBe(false)
   })
 })
+
+// ---------------------------------------------------------------------------
+//  Real-time updates (#1138) — refresh coalescing
+// ---------------------------------------------------------------------------
+
+describe('refresh coalescing', () => {
+  it('queues exactly one follow-up fetch for refreshes during an in-flight fetch', async () => {
+    let resolveSecond: ((value: unknown) => void) | null = null
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve(makeHorizonAccount()) })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve }))
+      .mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve(makeHorizonAccount('43.0000000')) })
+    vi.stubGlobal('fetch', fetchMock)
+    const callbacks: BalanceSyncCallbacks = { onSuccess: vi.fn(), onError: vi.fn() }
+
+    startSync(TEST_ADDR, callbacks, { horizonUrl: HORIZON_URL, pollIntervalMs: 60_000 })
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 10)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Start a fetch that stays in flight, then request two more refreshes.
+    const inFlight = refreshBalance()
+    await refreshBalance()
+    await refreshBalance()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    resolveSecond!({ ok: true, status: 200, json: () => Promise.resolve(makeHorizonAccount('42.5000000')) })
+    await inFlight
+    await vi.advanceTimersByTimeAsync(0)
+
+    // The two queued refreshes coalesced into one follow-up fetch.
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(callbacks.onSuccess).toHaveBeenCalledTimes(3)
+    expect(callbacks.onSuccess).toHaveBeenLastCalledWith('43.0000000', expect.any(Date))
+  })
+})

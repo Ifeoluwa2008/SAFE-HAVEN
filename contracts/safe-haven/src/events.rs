@@ -121,6 +121,15 @@ pub fn emergency_withdraw(
     let topics = (Symbol::new(env, "emrg_wdraw"), depositor.clone());
     env.events()
         .publish(topics, (admin.clone(), token.clone(), amount, deposit_id));
+    // #1130 real-time threat detection + #1132 cache invalidation, on every
+    // emergency-withdrawal path that emits this event.
+    crate::soc_cache::record_action(
+        env,
+        depositor,
+        crate::soc_cache::KIND_EMERGENCY_WITHDRAWAL,
+        amount,
+    );
+    crate::soc_cache::invalidate_deposit_summary(env, depositor, deposit_id);
 }
 
 pub fn admin_transfer_initiated(env: &Env, current_admin: &Address, pending_admin: &Address) {
