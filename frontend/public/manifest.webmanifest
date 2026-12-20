@@ -1,0 +1,15 @@
+{
+  "name": "SAFE-HAVEN",
+  "short_name": "SAFE-HAVEN",
+  "description": "Lock Stellar assets until a future date",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/vault.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

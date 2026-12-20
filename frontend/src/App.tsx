@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { WalletProvider, useWallet } from './context/WalletContext'
 import { NetworkProvider } from './context/NetworkContext'
 import { SecurityProvider } from './context/SecurityContext'
@@ -9,7 +9,17 @@ import { useVersionCheck } from './hooks/useVersionCheck'
 import { Header } from './components/Header'
 import { TabNav } from './components/TabNav'
 import { WalletInfoModal } from './components/WalletInfoModal'
+import { PausedNotice } from './components/PausedNotice'
+import { isOnline, onConnectivityChange } from './lib/pwa'
 import { VersionWarningBanner } from './components/VersionWarningBanner'
+// Route-level code splitting (#1135): each tab's page (and its heavy
+// dependencies) loads on first visit instead of in the initial bundle.
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
+const DepositPage = lazy(() => import('./pages/DepositPage').then((m) => ({ default: m.DepositPage })))
+const WithdrawPage = lazy(() => import('./pages/WithdrawPage').then((m) => ({ default: m.WithdrawPage })))
+const YieldDashboard = lazy(() => import('./pages/YieldDashboard').then((m) => ({ default: m.YieldDashboard })))
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })))
 import { PausedNotice } from './components/PausedNotice'
 import { OnboardingWizard } from './components/OnboardingWizard'
 import { Dashboard } from './pages/Dashboard'
@@ -40,6 +50,8 @@ export interface ContractInfo {
 
 function AppInner() {
   const [activeTab, setActiveTab] = useState<PageTab>('dashboard')
+  const [online, setOnline] = useState(isOnline())
+  useEffect(() => onConnectivityChange(setOnline), [])
   const { wallet } = useWallet()
   const contractInfo = useContractInfo()
   const { result: versionCheck } = useVersionCheck()
@@ -56,6 +68,11 @@ function AppInner() {
       <Header isPaused={contractInfo.paused} />
       {versionCheck && <VersionWarningBanner result={versionCheck} />}
       <PausedNotice />
+      {!online && (
+        <div role="status" className="bg-amber-900/40 border-b border-amber-700/40 text-amber-200 text-xs text-center py-2 px-4">
+          You are offline. Showing cached vault data; transactions need a connection.
+        </div>
+      )}
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 py-4 md:py-8">
         {/* Page header */}
@@ -93,6 +110,7 @@ function AppInner() {
         </div>
 
         {/* Page content */}
+        <Suspense fallback={<div className="card p-6 text-center text-slate-400 text-sm">Loading…</div>}>
         {activeTab === 'dashboard' && (
           <Dashboard contractInfo={contractInfo} />
         )}
@@ -111,6 +129,7 @@ function AppInner() {
         {activeTab === 'admin' && (
           <AdminPage contractInfo={contractInfo} onContractInfoRefresh={contractInfo.refresh} />
         )}
+        </Suspense>
         {activeTab === 'logs' && (
           <ContractLogsPage />
         {activeTab === 'analytics' && (
