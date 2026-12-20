@@ -1,0 +1,48 @@
+name: Compatibility Matrix
+
+# Issue #1117: build and run the load/chaos/regression/compat test families
+# across the supported host platforms. See docs/COMPATIBILITY_MATRIX.md.
+on:
+  push:
+    paths:
+      - "contracts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/compatibility-matrix.yml"
+  pull_request:
+    paths:
+      - "contracts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/compatibility-matrix.yml"
+
+jobs:
+  compat:
+    name: compat (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ${{ runner.os }}-cargo-
+      - name: Load / chaos / regression / compat tests
+        run: |
+          cargo test -p safe-haven --features testutils -- load_
+          cargo test -p safe-haven --features testutils -- chaos_
+          cargo test -p safe-haven --features testutils -- regression_
+          cargo test -p safe-haven --features testutils -- compat_

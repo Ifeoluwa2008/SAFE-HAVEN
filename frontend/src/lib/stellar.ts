@@ -13,6 +13,7 @@ import {
   scValToNative,
 } from '@stellar/stellar-sdk'
 import { CONFIG } from '../config'
+import { ContractEventIndex, type EventPage, type EventQuery, type IndexedEvent } from './eventIndex'
 import type { FaucetAsset, FaucetStatus, VaultEntry, ContractResult } from '../types'
 
 // ----------------------------------------------------------------
@@ -727,4 +728,82 @@ export async function getTokenMetadata(
     console.warn(`Failed to fetch token metadata for ${tokenAddress}:`, e)
     return null
   }
+}
+
+// ----------------------------------------------------------------
+//  Contract events (indexed retrieval)
+// ----------------------------------------------------------------
+
+/** Shared in-memory index over this contract's events. */
+export const contractEventIndex = new ContractEventIndex()
+
+interface RpcEventResponse {
+  id: string
+  ledger: number
+  contractId?: { toString(): string } | string
+  topic: xdr.ScVal[]
+  value: xdr.ScVal
+  txHash?: string
+}
+
+function decodeTopic(topic: xdr.ScVal): string {
+  try {
+    const native = scValToNative(topic)
+    return typeof native === 'string' ? native : String(native)
+  } catch {
+    return topic.toXDR('base64')
+  }
+}
+
+function toIndexedEvent(event: RpcEventResponse): IndexedEvent {
+  const topics = event.topic.map(decodeTopic)
+  // Stellar account addresses in topics are the account lookup keys.
+  const accounts = topics.filter((topic) => /^G[A-Z2-7]{55}$/.test(topic))
+  let value: unknown
+  try {
+    value = scValToNative(event.value)
+  } catch {
+    value = undefined
+  }
+  return {
+    id: event.id,
+    ledger: event.ledger,
+    contractId: event.contractId?.toString(),
+    topics,
+    accounts,
+    value,
+    txHash: event.txHash,
+  }
+}
+
+/**
+ * Fetch contract events from Soroban RPC into the shared index and query
+ * them locally. Fetching is incremental: once events are indexed, later
+ * calls only request ledgers after the latest indexed one, and replayed
+ * pages deduplicate by event id — so repeat retrieval is a local lookup
+ * instead of a full refetch and scan.
+ */
+export async function fetchContractEvents(
+  query: EventQuery = {},
+  options: { startLedger?: number; pageLimit?: number } = {},
+): Promise<EventPage> {
+  const rpc = getRpc() as unknown as {
+    getEvents(request: {
+      startLedger?: number
+      filters: { type: 'contract'; contractIds: string[] }[]
+      limit: number
+    }): Promise<{ events: RpcEventResponse[]; latestLedger: number }>
+    getLatestLedger(): Promise<{ sequence: number }>
+  }
+  const indexedThrough = contractEventIndex.latestLedger
+  const startLedger = options.startLedger
+    ?? (indexedThrough !== null ? indexedThrough + 1 : undefined)
+    ?? Math.max(1, (await rpc.getLatestLedger()).sequence - 1000)
+  const response = await rpc.getEvents({
+    startLedger,
+    filters: [{ type: 'contract', contractIds: [CONFIG.CONTRACT_ID] }],
+    limit: options.pageLimit ?? 100,
+  })
+  contractEventIndex.add(response.events.map(toIndexedEvent))
+  return contractEventIndex.query(query)
 }
