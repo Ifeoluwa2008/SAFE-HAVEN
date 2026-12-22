@@ -1,29 +1,9 @@
-use axum::{routing::get, Router};
-use std::net::SocketAddr;
-use std::sync::Arc;
-use tower_http::cors::{Any, CorsLayer};
-
-use safe_haven_backend::audit_log::AuditLog;
-use safe_haven_backend::config;
-use safe_haven_backend::ddos_protection;
-use safe_haven_backend::handlers;
-use safe_haven_backend::middleware as app_middleware;
-use safe_haven_backend::rate_limit::RateLimiter;
-use safe_haven_backend::synthetic_monitoring::SyntheticMonitoringSystem;
-use safe_haven_backend::AppState;
-use tower_http::cors::CorsLayer;
 use axum::{middleware, routing::get, Router};
 use safe_haven_backend::{
-    config::Config,
-    ddos_protection::init_ddos_protection,
-    handlers,
-    middleware::ddos_protection,
-    rate_limit::RateLimiter,
-    synthetic_monitoring::SyntheticMonitoringSystem,
-    AppState,
+    audit_log::AuditLog, config::Config, ddos_protection::init_ddos_protection, handlers,
+    middleware as app_middleware, synthetic_monitoring::SyntheticMonitoringSystem, AppState,
 };
-use std::net::SocketAddr;
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 use tower_http::cors::CorsLayer;
 
 #[tokio::main]
@@ -38,22 +18,19 @@ async fn main() {
     let config = Config::from_env();
     tracing::info!("Starting SAFE-HAVEN API server with DDoS protection");
 
-    let rate_limiter = Arc::new(RateLimiter::new(
-        config.rate_limit.ip_config.clone(),
-        config.rate_limit.behavioral_config.clone(),
-        config.rate_limit.ddos_config.clone(),
-        config.rate_limit.degradation_config.clone(),
-    ));
-
-    // Initialize DDoS protection
     let ddos_state = init_ddos_protection(
-        config.rate_limit.ip_config.clone(),
-        config.rate_limit.behavioral_config.clone(),
-        config.rate_limit.ddos_config.clone(),
-        config.rate_limit.degradation_config.clone(),
+        config.rate_limit.ip_config,
+        config.rate_limit.behavioral_config,
+        config.rate_limit.ddos_config,
+        config.rate_limit.degradation_config,
         config.protection_config,
     );
-    let monitoring_system = Arc::new(SyntheticMonitoringSystem::default());
+    let state = Arc::new(AppState {
+        rate_limiter: ddos_state.rate_limiter.clone(),
+        ddos_state: ddos_state.clone(),
+        monitoring_system: Arc::new(SyntheticMonitoringSystem::default()),
+        audit_log: Arc::new(AuditLog::default()),
+    });
 
     let app = Router::new()
         .route("/health", get(handlers::health_check))
@@ -66,17 +43,10 @@ async fn main() {
         )
         .layer(CorsLayer::permissive())
         .layer(middleware::from_fn_with_state(
-            ddos_state.clone(),
-            app_middleware::ddos_protection,
-            ddos_protection,
-            ddos_protection_middleware,
-        ))
-        .with_state(Arc::new(AppState {
-            rate_limiter,
             ddos_state,
-            monitoring_system,
-            audit_log: Arc::new(AuditLog::default()),
-        }));
+            app_middleware::ddos_protection,
+        ))
+        .with_state(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let listener = tokio::net::TcpListener::bind(addr)
@@ -85,11 +55,13 @@ async fn main() {
 
     tracing::info!("Server listening on {}", addr);
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .expect("Server error");
-    axum::serve(listener, app).await.expect("Server error");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .expect("Server error");
 }
 
 async fn shutdown_signal() {

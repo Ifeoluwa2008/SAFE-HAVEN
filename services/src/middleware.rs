@@ -8,15 +8,14 @@
 ///
 /// Rejections are `429` with `Retry-After` and `X-RateLimit-Remaining`
 /// headers so well-behaved clients can back off instead of hammering.
-
 use axum::{
     body::Body,
-    extract::State,
+    extract::{ConnectInfo, State},
     http::{header, HeaderValue, Request, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use crate::config::IpRateLimitConfig;
@@ -54,11 +53,7 @@ fn extract_client_ip<B>(req: &Request<B>, trust_proxy: bool) -> Option<IpAddr> {
                 return Some(ip);
             }
         }
-        if let Some(real_ip) = req
-            .headers()
-            .get("x-real-ip")
-            .and_then(|h| h.to_str().ok())
-        {
+        if let Some(real_ip) = req.headers().get("x-real-ip").and_then(|h| h.to_str().ok()) {
             if let Ok(ip) = real_ip.parse::<IpAddr>() {
                 return Some(ip);
             }
@@ -66,8 +61,8 @@ fn extract_client_ip<B>(req: &Request<B>, trust_proxy: bool) -> Option<IpAddr> {
     }
     // Socket address: the one identity the caller cannot spoof.
     req.extensions()
-        .get::<std::net::SocketAddr>()
-        .map(|addr| addr.ip())
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0.ip())
 }
 
 /// Get user tier from request headers.
@@ -112,7 +107,9 @@ pub async fn ddos_protection(
         }
         let mut response = next.run(req).await;
         if let Ok(value) = HeaderValue::from_str(&decision.remaining.to_string()) {
-            response.headers_mut().insert("x-ratelimit-remaining", value);
+            response
+                .headers_mut()
+                .insert("x-ratelimit-remaining", value);
         }
         response
     } else {
@@ -164,7 +161,7 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         req.extensions_mut()
-            .insert(SocketAddr::from(([198, 51, 100, 7], 12345)));
+            .insert(ConnectInfo(SocketAddr::from(([198, 51, 100, 7], 12345))));
         assert_eq!(
             extract_client_ip(&req, false),
             Some(IpAddr::from([198, 51, 100, 7]))

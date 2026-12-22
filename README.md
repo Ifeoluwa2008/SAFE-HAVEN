@@ -99,6 +99,11 @@ The contract exposes a comprehensive public API. Developers should start with th
 2. Copy an example from [`docs/API_EXAMPLES.md`](./docs/API_EXAMPLES.md)
 3. Reference full details in [`docs/API_COMPREHENSIVE.md`](./docs/API_COMPREHENSIVE.md) as needed
 
+For secure development and the AWS EKS infrastructure/Kubernetes API workflow,
+see [`docs/SECURITY_GUIDE.md`](./docs/SECURITY_GUIDE.md),
+[`deploy/terraform/README.md`](./deploy/terraform/README.md), and
+[`deploy/kubernetes/README.md`](./deploy/kubernetes/README.md).
+
 ### Tutorials, articles, diagrams, and costs
 
 - [Video tutorial library and recording scripts](./docs/VIDEO_TUTORIALS.md)

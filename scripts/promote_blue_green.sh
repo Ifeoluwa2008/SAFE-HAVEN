@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
     echo "Usage: $0 <blue|green> <immutable-image-reference>" >&2
-    echo "Example: $0 green ghcr.io/omotolani27-byte/safe-haven-backend:1.2.3" >&2
+    echo "Example: $0 green ghcr.io/ifeoluwa2008/safe-haven-backend:1.2.3" >&2
 }
 
 if [[ $# -ne 2 ]]; then

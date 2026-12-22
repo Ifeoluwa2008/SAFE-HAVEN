@@ -1,0 +1,125 @@
+name: Kubernetes API
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - ".github/workflows/kubernetes.yml"
+      - "deploy/kubernetes/**"
+      - "deploy/terraform/**"
+      - "services/**"
+      - "scripts/backup_contract.sh"
+      - "scripts/promote_blue_green.sh"
+      - "tests/test_promote_blue_green.sh"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/kubernetes.yml"
+      - "deploy/kubernetes/**"
+      - "deploy/terraform/**"
+      - "services/**"
+      - "scripts/backup_contract.sh"
+      - "scripts/promote_blue_green.sh"
+      - "tests/test_promote_blue_green.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate API, manifests, and infrastructure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services
+
+      - name: Test API rate-limit CIDR handling
+        run: cargo test --manifest-path services/Cargo.toml --test rate_limit_cidr --locked
+
+      - name: Test blue/green promotion
+        run: bash tests/test_promote_blue_green.sh
+
+      - name: Build API container
+        run: docker build --file deploy/kubernetes/backend.Dockerfile --tag safe-haven-backend:ci .
+
+      - name: Smoke test API container
+        run: |
+          docker run --detach --name safe-haven-api-ci --publish 8080:8080 safe-haven-backend:ci
+          trap 'docker rm --force safe-haven-api-ci >/dev/null 2>&1 || true' EXIT
+          for _ in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs safe-haven-api-ci
+          exit 1
+
+      - name: Build backup container
+        run: docker build --file deploy/kubernetes/backup.Dockerfile --tag safe-haven-backup:ci .
+
+      - name: Validate Kubernetes manifests
+        run: kubectl kustomize deploy/kubernetes > /dev/null
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: Check Terraform formatting
+        run: terraform -chdir=deploy/terraform fmt -check -recursive
+
+      - name: Validate Terraform configuration
+        run: |
+          terraform -chdir=deploy/terraform init -backend=false -input=false
+          terraform -chdir=deploy/terraform validate
+
+  publish:
+    name: Publish Kubernetes images
+    runs-on: ubuntu-latest
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Normalize image owner
+        id: image
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: echo "owner=$(printf '%s' "$REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/kubernetes/backend.Dockerfile
+          push: true
+          tags: ghcr.io/${{ steps.image.outputs.owner }}/safe-haven-backend:${{ github.sha }}
+
+      - name: Publish backup image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/kubernetes/backup.Dockerfile
+          push: true
+          tags: ghcr.io/${{ steps.image.outputs.owner }}/safe-haven-backup:${{ github.sha }}

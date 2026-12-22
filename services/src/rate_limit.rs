@@ -13,7 +13,6 @@
 /// - Decisions carry `remaining` and `retry_after` so the middleware can
 ///   answer `429` with `Retry-After` / `X-RateLimit-Remaining` instead of
 ///   a bare error string clients cannot back off from.
-
 use crate::config::{
     BehavioralLimitConfig, DdosMitigationConfig, GracefulDegradationConfig, IpRateLimitConfig,
 };
@@ -114,13 +113,7 @@ impl RateLimiter {
         }
         let window = self.ip_config.window_duration;
         let mut entries = self.ip_entries.lock().unwrap();
-        check_window(
-            &mut entries,
-            ip,
-            limit,
-            window,
-            self.max_tracked_keys(),
-        )
+        check_window(&mut entries, ip, limit, window, self.max_tracked_keys())
     }
 
     /// Per-IP check, original API: `Ok(remaining)` or `Err(reason)`.
@@ -137,12 +130,7 @@ impl RateLimiter {
 
     /// Per-key check for limits that are not per-IP: a user id, an API key,
     /// or an endpoint (`"POST /api/withdraw"`), each with its own window.
-    pub fn check_key_limit(
-        &self,
-        key: &str,
-        limit: u32,
-        window: Duration,
-    ) -> RateLimitDecision {
+    pub fn check_key_limit(&self, key: &str, limit: u32, window: Duration) -> RateLimitDecision {
         let mut entries = self.key_entries.lock().unwrap();
         check_window(
             &mut entries,
@@ -193,8 +181,7 @@ impl RateLimiter {
         self.ddos_config
             .blacklisted_ranges
             .iter()
-            .any(|range| ip_in_range(ip, range))
-            .any(|entry| ip_in_cidr(ip, entry))
+            .any(|range| ip_in_range(ip, range) || ip_in_cidr(ip, range))
     }
 
     pub fn set_system_load(&self, percentage: f64) {
@@ -245,6 +232,8 @@ fn ip_in_range(ip: IpAddr, range: &str) -> bool {
         return false;
     }
     ip.to_string().starts_with(range)
+}
+
 /// Shared fixed-window counter with bounded map growth.
 fn check_window<K: std::hash::Hash + Eq + Clone>(
     entries: &mut HashMap<K, (Instant, u32)>,
@@ -369,9 +358,11 @@ mod tests {
         assert!(limiter.check_key_limit("user:a", 1, window).allowed);
         assert!(!limiter.check_key_limit("user:a", 1, window).allowed);
         assert!(limiter.check_key_limit("user:b", 1, window).allowed);
-        assert!(limiter
-            .check_key_limit("POST /api/withdraw", 1, window)
-            .allowed);
+        assert!(
+            limiter
+                .check_key_limit("POST /api/withdraw", 1, window)
+                .allowed
+        );
     }
 
     #[test]

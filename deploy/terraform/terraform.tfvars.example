@@ -1,0 +1,7 @@
+aws_region                   = "us-east-1"
+cluster_name                 = "safe-haven-staging"
+environment                  = "staging"
+kubernetes_version           = "1.34"
+control_plane_allowed_cidrs  = ["203.0.113.10/32"]
+backup_bucket_name           = "replace-with-globally-unique-safe-haven-backups"
+backup_prefix                = "safe-haven/contracts"

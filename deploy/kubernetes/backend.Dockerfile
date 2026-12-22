@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY services/Cargo.toml Cargo.toml
 COPY services/Cargo.lock Cargo.lock
+COPY services/benches ./benches
 COPY services/src ./src
 
 RUN cargo build --release --locked

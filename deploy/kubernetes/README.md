@@ -6,14 +6,20 @@ container logs in Loki. It is a deployment template: set the real API hostname,
 registry image tags, contract/network details, storage class, and credentials for
 the target cluster before applying it.
 
+The `Kubernetes API` GitHub Actions workflow validates the API, container images,
+Terraform, and manifests. A push to `main` publishes immutable commit-SHA images
+to GHCR; it does not apply manifests to a cluster. Pin the published SHA in both
+deployment image references before promoting it.
+
 ## Prerequisites
 
 - Kubernetes 1.27 or newer with a default `StorageClass`.
 - Istio installed with an ingress gateway. The `safe-haven` namespace enables
   automatic sidecar injection.
 - A DNS record for the API hostname and a TLS certificate.
-- A private S3 bucket with versioning enabled and a least-privilege writer role
-  or credentials. Apply `s3-lifecycle.json` to the bucket.
+- For AWS, provision the private versioned S3 bucket and least-privilege EKS
+  workload role with [Terraform](../terraform/README.md). Non-AWS installations
+  must provide an equivalent bucket and workload identity.
 - Docker, `kubectl`, and a registry to which the cluster can pull images.
 
 The Loki manifest is a single-replica, filesystem-backed starter suitable for a
@@ -26,11 +32,11 @@ Build and push immutable tags for the API and backup utility:
 
 ```bash
 docker build -f deploy/kubernetes/backend.Dockerfile \
-  -t ghcr.io/omotolani27-byte/safe-haven-backend:1.0.0 .
-docker push ghcr.io/omotolani27-byte/safe-haven-backend:1.0.0
+  -t ghcr.io/ifeoluwa2008/safe-haven-backend:1.0.0 .
+docker push ghcr.io/ifeoluwa2008/safe-haven-backend:1.0.0
 docker build -f deploy/kubernetes/backup.Dockerfile \
-  -t ghcr.io/omotolani27-byte/safe-haven-backup:1.0.0 .
-docker push ghcr.io/omotolani27-byte/safe-haven-backup:1.0.0
+  -t ghcr.io/ifeoluwa2008/safe-haven-backup:1.0.0 .
+docker push ghcr.io/ifeoluwa2008/safe-haven-backup:1.0.0
 ```
 
 Update the two image references in `app.yaml` and `backup.yaml` to the image
@@ -40,14 +46,12 @@ ConfigMap values in `backup.yaml`; the sample values point at testnet and are no
 production defaults. Create the TLS secret in the ingress-gateway workload's
 namespace (normally `istio-system`) under the name `safe-haven-api-tls`.
 
-Create the backup credentials outside Git, preferably from a protected file
-injected by your secret manager. The env file must define these keys:
+Create the Stellar backup identity outside Git, preferably from a protected
+file injected by your secret manager. The env file must define these keys:
 
 ```text
 contract-id=C...
 stellar-source=S...
-aws-access-key-id=...
-aws-secret-access-key=...
 ```
 
 Create/update the Kubernetes Secret without putting values in shell history:
@@ -57,6 +61,13 @@ kubectl -n safe-haven create secret generic safe-haven-backup \
   --from-env-file=/secure/path/safe-haven-backup.env \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
+
+For EKS, set the `safe-haven-backup` ServiceAccount annotation in
+`backup.yaml` to the `backup_role_arn` Terraform output before applying
+manifests. This role uses IRSA and is scoped to the configured S3 prefix; do not
+add static AWS access keys to the Kubernetes Secret. For other Kubernetes
+providers, configure an equivalent short-lived workload identity and remove the
+AWS-specific IAM annotation.
 
 Apply namespaces first so Istio sidecar injection is active before the
 application pods are admitted, then apply the rest:
@@ -68,7 +79,9 @@ kubectl -n safe-haven get deployments,services,pods
 kubectl -n logging get pods,pvc
 ```
 
-Apply the S3 object-retention policy after substituting the configured bucket:
+When Terraform did not provision the bucket, apply the S3 object-retention
+policy after substituting the configured bucket. Do not separately apply this
+to the Terraform-managed bucket:
 
 ```bash
 aws s3api put-bucket-lifecycle-configuration \
@@ -85,7 +98,7 @@ strict Istio mTLS is required for in-mesh service traffic.
 Build and push the candidate API image, then promote the inactive slot:
 
 ```bash
-scripts/promote_blue_green.sh green ghcr.io/omotolani27-byte/safe-haven-backend:1.1.0
+bash scripts/promote_blue_green.sh green ghcr.io/ifeoluwa2008/safe-haven-backend:1.1.0
 ```
 
 The script updates the target slot, scales it to two replicas, waits for its
@@ -95,7 +108,7 @@ immediate rollback target. Roll back by promoting the previous slot with its
 known-good immutable image:
 
 ```bash
-scripts/promote_blue_green.sh blue ghcr.io/omotolani27-byte/safe-haven-backend:1.0.0
+bash scripts/promote_blue_green.sh blue ghcr.io/ifeoluwa2008/safe-haven-backend:1.0.0
 ```
 
 Do not promote until the new release has passed application-level checks.

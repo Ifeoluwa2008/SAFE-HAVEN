@@ -1,6 +1,10 @@
 # Rust build artifacts
-/target
+**/target/
 **/*.rs.bk
+
+# Python test artifacts
+__pycache__/
+*.py[cod]
 
 # Soroban compiled WASM output
 contracts/*/target

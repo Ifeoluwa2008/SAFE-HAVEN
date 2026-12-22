@@ -17,6 +17,7 @@ spec:
       ttlSecondsAfterFinished: 604800
       template:
         spec:
+          serviceAccountName: safe-haven-backup
           restartPolicy: OnFailure
           securityContext:
             runAsNonRoot: true
@@ -27,7 +28,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: backup
-              image: ghcr.io/omotolani27-byte/safe-haven-backup:1.0.0
+              image: ghcr.io/ifeoluwa2008/safe-haven-backup:1.0.0
               imagePullPolicy: IfNotPresent
               env:
                 - name: CONTRACT_ID
@@ -73,16 +74,6 @@ spec:
                     configMapKeyRef:
                       name: safe-haven-backup
                       key: aws-region
-                - name: AWS_ACCESS_KEY_ID
-                  valueFrom:
-                    secretKeyRef:
-                      name: safe-haven-backup
-                      key: aws-access-key-id
-                - name: AWS_SECRET_ACCESS_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: safe-haven-backup
-                      key: aws-secret-access-key
               volumeMounts:
                 - name: backup-work
                   mountPath: /backups
@@ -108,6 +99,14 @@ spec:
             - name: temp
               emptyDir:
                 sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: safe-haven-backup
+  namespace: safe-haven
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::000000000000:role/replace-with-terraform-output
 ---
 apiVersion: v1
 kind: ConfigMap

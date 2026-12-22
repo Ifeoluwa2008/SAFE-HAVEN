@@ -88,10 +88,14 @@ Delete sections that have no content for this release.
 - **`function_name` parameter order changed** — previously `(a, b, c)`, now `(a, c, b)`. Update all call sites. (#NNN)
 
 ### Added
+- AWS EKS Terraform provisioning for private worker subnets, encrypted Kubernetes Secrets, versioned S3 backups, and scoped IRSA backup access
+- Kubernetes API CI pipeline validating the service, container images, Kustomize manifests, and Terraform, then publishing immutable SHA-tagged images on main
+- Developer/operator security guide covering secure contributions, secrets, releases, Kubernetes operations, and vulnerability reporting
 
 - Short description of new feature — link to docs if the feature is non-obvious. (#NNN)
 
 ### Changed
+- Kubernetes backup jobs use EKS workload identity instead of static AWS access keys
 
 - Short description of what changed and why. (#NNN)
 
