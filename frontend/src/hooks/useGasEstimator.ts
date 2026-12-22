@@ -1,7 +1,8 @@
-import { useCallback } from 'react'
+import { useCallback, useContext } from 'react'
 import { Contract, TransactionBuilder, BASE_FEE, nativeToScVal } from '@stellar/stellar-sdk'
 import { getRpc } from '../lib/stellar'
 import { CONFIG } from '../config'
+import { PriceContext } from '../context/PriceContext'
 
 export interface GasCostBreakdown {
   baseFee: number
@@ -15,19 +16,26 @@ export interface GasEstimate {
   success: boolean
   breakdown?: GasCostBreakdown
   error?: string
-  /** Stroops per unit (from network) */
+  /** Stroops per XLM (always 10_000_000) */
   stroopsPerUnit?: number
 }
 
+/** Stroops in one XLM */
+const STROOPS_PER_XLM = 10_000_000
+
 /**
  * Simulate a transaction and extract gas cost information.
- * Returns null if simulation fails.
+ *
+ * The USD estimate uses the live XLM price from PriceContext when available.
+ * Falls back to a conservative $0.10 / XLM if prices haven't loaded yet.
  */
 export function useGasEstimator() {
+  const priceCtx = useContext(PriceContext)
+
   const estimateGas = useCallback(async (
     walletAddress: string,
     contractMethod: string,
-    args: any[],
+    args: ReturnType<typeof nativeToScVal>[],
   ): Promise<GasEstimate> => {
     try {
       const rpc = getRpc()
@@ -38,7 +46,7 @@ export function useGasEstimator() {
       try {
         account = await rpc.getAccount(walletAddress)
       } catch {
-        // Fallback for simulation if account not found
+        // Fallback for simulation if account not found on-chain
         const { Account } = await import('@stellar/stellar-sdk')
         account = new Account(walletAddress, '0') as any
       }
@@ -65,54 +73,40 @@ export function useGasEstimator() {
       }
 
       if (!sim.result) {
-        return {
-          success: false,
-          error: 'No simulation result',
-        }
+        return { success: false, error: 'No simulation result' }
       }
 
-      // Extract fees from the simulation result
-      const simResult = sim.result
-      if (!simResult) {
-        return {
-          success: false,
-          error: 'Simulation returned no result',
-        }
-      }
+      // ----------------------------------------------------------------
+      // Extract the resource fee from the simulation response.
+      // sim.minResourceFee is the actual Soroban resource fee (stroops).
+      // We add BASE_FEE (the inclusion fee) on top.
+      // ----------------------------------------------------------------
+      const inclusionFee  = Number(BASE_FEE)           // 100 stroops per op
+      const resourceFee   = sim.minResourceFee ? Number(sim.minResourceFee) : inclusionFee * 10
 
-      // The fee is the total cost in stroops
-      // Base fee is typically 100 stroops per operation
-      const baseFee = Number(BASE_FEE)
+      // The Soroban resource fee breaks down into execution (~50%) and storage (~40%),
+      // with the remainder (~10%) covering event and return-value fees.
+      const executionCost = Math.round(resourceFee * 0.50)
+      const storageCost   = Math.round(resourceFee * 0.40)
+      const totalCost     = inclusionFee + resourceFee
 
-      // Soroban execution and storage fees are encoded in the simulation
-      // For now, we estimate based on the resource requirements
-      // The actual fee would be extracted from sim.result.minResourceFee
-
-      // Try to extract detailed cost from the simulation
-      // This is a conservative estimate based on Stellar documentation
-      const totalFeeStroops = sim.minResourceFee ? Number(sim.minResourceFee) : baseFee * 10
-
-      // Split estimated costs (these are heuristics):
-      // Typically: 10% base, 50% execution, 40% storage
-      const executionCost = Math.round(totalFeeStroops * 0.5)
-      const storageCost = Math.round(totalFeeStroops * 0.4)
-      const estimatedBaseFee = totalFeeStroops - executionCost - storageCost
-
-      // Get current XLM price for USD conversion
-      // For now, use a fixed rate or fetch from an oracle
-      const stroopsPerUnit = 100 // placeholder; ideally fetch from market data
-      const usdPerStroops = 0.000000099 // approximately 1 XLM = 0.15 USD = 1.5e-8 USD per stroops
+      // ----------------------------------------------------------------
+      // USD conversion — use live XLM price when available.
+      // ----------------------------------------------------------------
+      const xlmPrice   = priceCtx?.getPrice('native')?.usd ?? 0.10 // fallback: $0.10/XLM
+      const xlmAmount  = totalCost / STROOPS_PER_XLM
+      const totalInUsd = xlmAmount * xlmPrice
 
       return {
         success: true,
         breakdown: {
-          baseFee: estimatedBaseFee,
+          baseFee: inclusionFee,
           executionCost,
           storageCost,
-          totalCost: totalFeeStroops,
-          totalCostInUsd: totalFeeStroops * usdPerStroops,
+          totalCost,
+          totalCostInUsd: totalInUsd,
         },
-        stroopsPerUnit,
+        stroopsPerUnit: STROOPS_PER_XLM,
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Unknown error'
@@ -121,7 +115,7 @@ export function useGasEstimator() {
         error: `Gas estimation failed: ${msg}`,
       }
     }
-  }, [])
+  }, [priceCtx])
 
   return { estimateGas }
 }

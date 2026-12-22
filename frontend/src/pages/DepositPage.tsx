@@ -7,7 +7,12 @@ import { TxStatusBadge } from '../components/TxStatusBadge'
 import { LockByLedgerForm } from '../components/LockByLedgerForm'
 import { SubmitTimeoutBanner } from '../components/SubmitTimeoutBanner'
 import { DuplicateDepositWarning, isDuplicateWarningsDisabled, isDepositDismissed, findDuplicateDeposits } from '../components/DuplicateDepositWarning'
+import { NetworkFeeSelector } from '../components/NetworkFeeSelector'
+import { GasCostBreakdown } from '../components/GasCostBreakdown'
 import { useSubmitTimeout, TimeoutError } from '../hooks/useSubmitTimeout'
+import { useGasEstimator } from '../hooks/useGasEstimator'
+import { useNetworkFees } from '../hooks/useNetworkFees'
+import type { FeeTier } from '../hooks/useNetworkFees'
 import { buildDeposit, submitTx, getTokenDecimals, getTokenMetadata } from '../lib/stellar'
 import { formatBps, formatDuration, dateTimeLocalToUnixSeconds, getMinDateTimeLocal, formatUnlockTimestampWithTimezone, getTimezoneOffsetString, amountToBaseUnits, baseUnitsToAmount, isValidContractAddress, validateTokenAddress } from '../lib/format'
 import type { TxStatus } from '../types'
@@ -127,38 +132,58 @@ export function DepositPage({ contractInfo, onSuccess }: DepositPageProps) {
   }
   const isValid = amount && unlockDate && !errors.amount && !errors.unlock && !errors.penalty && !contractInfo.paused && !decimalsLoading
 
-  // Estimate gas when inputs change
+  // ----------------------------------------------------------------
+  // Network fees and gas estimation
+  // ----------------------------------------------------------------
+  const feeStats = useNetworkFees()
+  const { estimateGas } = useGasEstimator()
+  const [selectedTier, setSelectedTier] = useState<FeeTier>('normal')
+  const [selectedFeeStroops, setSelectedFeeStroops] = useState<number>(
+    feeStats.tiers.normal.stroops,
+  )
+  const [gasEstimate, setGasEstimate] = useState<Awaited<ReturnType<typeof estimateGas>> | null>(null)
+  const [isEstimating, setIsEstimating] = useState(false)
+
+  function handleFeeSelect(tier: FeeTier, stroops: number) {
+    setSelectedTier(tier)
+    setSelectedFeeStroops(stroops)
+  }
+
+  // Keep the selected fee stroops in sync when live data refreshes
+  useEffect(() => {
+    setSelectedFeeStroops(feeStats.tiers[selectedTier].stroops)
+  }, [feeStats.tiers, selectedTier])
+
+  // Estimate gas when inputs change (debounced, only when form is valid)
   useEffect(() => {
     if (!wallet || !isValid) {
       setGasEstimate(null)
       return
     }
 
-    const estimateAsync = async () => {
+    const amountBaseUnits = amountToBaseUnits(amount, tokenDecimals)
+    const args = [
+      new Address(wallet.address).toScVal(),
+      new Address(tokenAddress).toScVal(),
+      nativeToScVal(amountBaseUnits, { type: 'i128' }),
+      nativeToScVal(unlockTimestamp, { type: 'u64' }),
+      nativeToScVal(penaltyBpsNum, { type: 'u32' }),
+    ]
+
+    const timer = setTimeout(async () => {
       setIsEstimating(true)
       try {
-        const amountStroops = xlmToStroops(amount)
-        const args = [
-          new Address(wallet.address).toScVal(),
-          new Address(tokenAddress).toScVal(),
-          nativeToScVal(amountStroops, { type: 'i128' }),
-          nativeToScVal(unlockTimestamp, { type: 'u64' }),
-          nativeToScVal(penaltyBpsNum, { type: 'u32' }),
-        ]
         const result = await estimateGas(wallet.address, 'deposit', args)
         setGasEstimate(result)
-      } catch (e) {
-        console.error('Gas estimation failed:', e)
-        setGasEstimate({ success: false })
+      } catch {
+        setGasEstimate({ success: false, error: 'Estimation failed' })
       } finally {
         setIsEstimating(false)
       }
-    }
+    }, 500)
 
-    // Debounce estimation
-    const timer = setTimeout(() => void estimateAsync(), 500)
     return () => clearTimeout(timer)
-  }, [wallet, amount, tokenAddress, unlockTimestamp, penaltyBpsNum, isValid, estimateGas])
+  }, [wallet, amount, tokenAddress, tokenDecimals, unlockTimestamp, penaltyBpsNum, isValid, estimateGas])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -217,7 +242,7 @@ export function DepositPage({ contractInfo, onSuccess }: DepositPageProps) {
 
     try {
       const amountBaseUnits = amountToBaseUnits(amount, tokenDecimals)
-      const xdr = await buildDeposit(wallet.address, tokenAddress, amountBaseUnits, unlockTimestamp, penaltyBpsNum)
+      const xdr = await buildDeposit(wallet.address, tokenAddress, amountBaseUnits, unlockTimestamp, penaltyBpsNum, selectedFeeStroops)
       if (!xdr) throw new Error('Failed to build transaction')
 
       const sigResult = await signTransaction(xdr)
@@ -514,6 +539,25 @@ export function DepositPage({ contractInfo, onSuccess }: DepositPageProps) {
                 })()}
                 {penaltyBpsNum > 0 && <Row label="Early penalty" value={formatBps(penaltyBpsNum)} accent="orange" />}
               </div>
+            )}
+
+            {/* Network Fee Selector */}
+            <NetworkFeeSelector
+              feeStats={feeStats}
+              selectedTier={selectedTier}
+              onSelect={handleFeeSelect}
+              disabled={isPending}
+            />
+
+            {/* Gas Cost Estimate */}
+            {isEstimating && (
+              <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                <span className="w-3 h-3 border border-slate-500 border-t-slate-300 rounded-full animate-spin inline-block" />
+                Estimating gas cost…
+              </p>
+            )}
+            {!isEstimating && gasEstimate?.success && gasEstimate.breakdown && (
+              <GasCostBreakdown breakdown={gasEstimate.breakdown} />
             )}
 
             <TxStatusBadge status={txStatus} txHash={txHash} error={txError} />

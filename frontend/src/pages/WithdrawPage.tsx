@@ -5,9 +5,12 @@ import { useContractLogs } from '../context/ContractLogsContext'
 import { TxStatusBadge } from '../components/TxStatusBadge'
 import { TwoFAVerification } from '../components/TwoFAVerification'
 import { WithdrawalConfirmation } from '../components/WithdrawalConfirmation'
+import { NetworkFeeSelector } from '../components/NetworkFeeSelector'
 import { buildWithdraw, buildCancelDeposit, submitTx, getVault, getTimeRemaining } from '../lib/stellar'
 import { stroopsToXlm, formatUnlockDate, formatCountdown, formatBps } from '../lib/format'
 import { useTokenSymbol } from '../hooks/useTokenSymbol'
+import { useNetworkFees } from '../hooks/useNetworkFees'
+import type { FeeTier } from '../hooks/useNetworkFees'
 import type { TxStatus, VaultEntry, Deposit } from '../types'
 
 type LookedUpEntry = VaultEntry & {
@@ -32,6 +35,23 @@ export function WithdrawPage() {
   // Confirmation modal state
   const [showConfirmation, setShowConfirmation] = useState(false)
   const [pendingMethod, setPendingMethod] = useState<'withdraw' | 'cancel' | null>(null)
+
+  // Network fee tier
+  const feeStats = useNetworkFees()
+  const [selectedTier, setSelectedTier] = useState<FeeTier>('normal')
+  const [selectedFeeStroops, setSelectedFeeStroops] = useState<number>(
+    feeStats.tiers.normal.stroops,
+  )
+
+  function handleFeeSelect(tier: FeeTier, stroops: number) {
+    setSelectedTier(tier)
+    setSelectedFeeStroops(stroops)
+  }
+
+  // Keep selected fee in sync when live data refreshes
+  useEffect(() => {
+    setSelectedFeeStroops(feeStats.tiers[selectedTier].stroops)
+  }, [feeStats.tiers, selectedTier])
 
   // Guard against concurrent execute() calls (e.g. rapid double-click or
   // two buttons triggered in quick succession).
@@ -171,8 +191,8 @@ export function WithdrawPage() {
 
     try {
       const xdr = method === 'withdraw'
-        ? await buildWithdraw(wallet.address, depositId)
-        : await buildCancelDeposit(wallet.address, depositId)
+        ? await buildWithdraw(wallet.address, depositId, selectedFeeStroops)
+        : await buildCancelDeposit(wallet.address, depositId, selectedFeeStroops)
 
       if (!xdr) throw new Error('Failed to build transaction')
 
@@ -261,7 +281,7 @@ export function WithdrawPage() {
           isOpen={showConfirmation}
           deposit={depositForModal}
           recipient={wallet?.address}
-          estimatedGas="~0.0001 XLM"
+          estimatedGas={`~${(selectedFeeStroops / 10_000_000).toFixed(5)} XLM`}
           onConfirm={handleConfirmWithdrawal}
           onCancel={handleCancelConfirmation}
         />
@@ -339,6 +359,18 @@ export function WithdrawPage() {
                 <span className="text-slate-200">{stroopsToXlm(refund)} {tokenLabel}</span>
               </>
             )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            {/* Network fee selector */}
+            <div className="sm:col-span-2 w-full mb-1">
+              <NetworkFeeSelector
+                feeStats={feeStats}
+                selectedTier={selectedTier}
+                onSelect={handleFeeSelect}
+                disabled={isPending}
+              />
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
