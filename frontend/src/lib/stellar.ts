@@ -367,19 +367,46 @@ export async function getFaucetLastRequest(account: string): Promise<number | nu
 /**
  * Build an unsigned transaction for a mutating contract call.
  * The caller must sign it with their wallet, then submit via submitTx().
+ *
+ * @param callerAddress - The address of the transaction source (signer).
+ * @param method        - The contract method name.
+ * @param args          - ScVal arguments for the contract call.
+ * @param feeStroops    - Optional inclusive fee in stroops per operation.
+ *                        When omitted the fee is determined dynamically:
+ *                        • if the RPC exposes fee stats, the p50 (median) fee
+ *                          from the most-recent ledger is used (network-aware);
+ *                        • otherwise BASE_FEE × 10 is used as a safe fallback.
  */
 export async function buildTx(
   callerAddress: string,
   method: string,
   args: xdr.ScVal[],
+  feeStroops?: number,
 ): Promise<string | null> {
   try {
     const rpc = getRpc()
     const contract = new Contract(CONFIG.CONTRACT_ID)
     const account = await rpc.getAccount(callerAddress)
 
+    // Determine the inclusive fee to attach to the transaction.
+    // Priority: explicit caller-supplied value → live RPC p50 → 10×BASE_FEE.
+    let resolvedFee: number
+    if (feeStroops !== undefined && feeStroops > 0) {
+      resolvedFee = feeStroops
+    } else {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const stats = await (rpc as any).getFeeStats()
+        const soroban = stats?.sorobanInclusionFee ?? stats?.inclusionFee
+        const p50 = soroban?.p50 ? Math.ceil(Number(soroban.p50)) : null
+        resolvedFee = p50 && p50 > Number(BASE_FEE) ? p50 : Number(BASE_FEE) * 10
+      } catch {
+        resolvedFee = Number(BASE_FEE) * 10
+      }
+    }
+
     const tx = new TransactionBuilder(account, {
-      fee: (Number(BASE_FEE) * 10).toString(), // bump fee for Soroban
+      fee: resolvedFee.toString(),
       networkPassphrase: CONFIG.NETWORK_PASSPHRASE,
     })
       .addOperation(contract.call(method, ...args))
@@ -443,6 +470,7 @@ export async function buildDeposit(
   amount: bigint,
   unlockTime: number,
   penaltyBps: number,
+  feeStroops?: number,
 ): Promise<string | null> {
   return buildTx(depositor, 'deposit', [
     new Address(depositor).toScVal(),
@@ -450,7 +478,7 @@ export async function buildDeposit(
     nativeToScVal(amount, { type: 'i128' }),
     nativeToScVal(unlockTime, { type: 'u64' }),
     nativeToScVal(penaltyBps, { type: 'u32' }),
-  ])
+  ], feeStroops)
 }
 
 export async function buildDepositByLedger(
@@ -459,6 +487,7 @@ export async function buildDepositByLedger(
   amount: bigint,
   unlockLedger: number,
   penaltyBps: number,
+  feeStroops?: number,
 ): Promise<string | null> {
   return buildTx(depositor, 'deposit_by_ledger', [
     new Address(depositor).toScVal(),
@@ -466,27 +495,29 @@ export async function buildDepositByLedger(
     nativeToScVal(amount, { type: 'i128' }),
     nativeToScVal(unlockLedger, { type: 'u32' }),
     nativeToScVal(penaltyBps, { type: 'u32' }),
-  ])
+  ], feeStroops)
 }
 
 export async function buildWithdraw(
   depositor: string,
   depositId: number,
+  feeStroops?: number,
 ): Promise<string | null> {
   return buildTx(depositor, 'withdraw', [
     new Address(depositor).toScVal(),
     nativeToScVal(depositId, { type: 'u32' }),
-  ])
+  ], feeStroops)
 }
 
 export async function buildCancelDeposit(
   depositor: string,
   depositId: number,
+  feeStroops?: number,
 ): Promise<string | null> {
   return buildTx(depositor, 'cancel_deposit', [
     new Address(depositor).toScVal(),
     nativeToScVal(depositId, { type: 'u32' }),
-  ])
+  ], feeStroops)
 }
 
 export async function buildPause(admin: string): Promise<string | null> {

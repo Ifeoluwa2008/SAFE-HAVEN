@@ -3,7 +3,10 @@ import toast from 'react-hot-toast'
 import { useWallet } from '../context/WalletContext'
 import { TxStatusBadge } from './TxStatusBadge'
 import { SubmitTimeoutBanner } from './SubmitTimeoutBanner'
+import { NetworkFeeSelector } from './NetworkFeeSelector'
 import { useSubmitTimeout, TimeoutError } from '../hooks/useSubmitTimeout'
+import { useNetworkFees } from '../hooks/useNetworkFees'
+import type { FeeTier } from '../hooks/useNetworkFees'
 import { buildDepositByLedger, submitTx, getTokenDecimals, getTokenMetadata, getLedgerSequence } from '../lib/stellar'
 import { 
   baseUnitsToAmount, 
@@ -50,6 +53,23 @@ export function LockByLedgerForm({ contractInfo, onSuccess }: LockByLedgerFormPr
       toast('Submission is taking longer than expected…', { icon: '⚠️', duration: 4000 })
     },
   })
+
+  // Network fee tier
+  const feeStats = useNetworkFees()
+  const [selectedTier, setSelectedTier] = useState<FeeTier>('normal')
+  const [selectedFeeStroops, setSelectedFeeStroops] = useState<number>(
+    feeStats.tiers.normal.stroops,
+  )
+
+  function handleFeeSelect(tier: FeeTier, stroops: number) {
+    setSelectedTier(tier)
+    setSelectedFeeStroops(stroops)
+  }
+
+  // Keep selected fee in sync when live data refreshes
+  useEffect(() => {
+    setSelectedFeeStroops(feeStats.tiers[selectedTier].stroops)
+  }, [feeStats.tiers, selectedTier])
 
   // Token decimals state — defaults to 7 (XLM) but updates when token changes
   const [tokenDecimals, setTokenDecimals] = useState<number>(7)
@@ -176,6 +196,7 @@ export function LockByLedgerForm({ contractInfo, onSuccess }: LockByLedgerFormPr
         amountBaseUnits,
         unlockLedgerNum,
         penaltyBpsNum,
+        selectedFeeStroops,
       )
       if (!xdr) throw new Error('Failed to build transaction')
 
@@ -421,6 +442,13 @@ export function LockByLedgerForm({ contractInfo, onSuccess }: LockByLedgerFormPr
               {penaltyBpsNum > 0 && <Row label="Early exit penalty" value={formatBps(penaltyBpsNum)} accent="orange" />}
             </div>
           )}
+
+          <NetworkFeeSelector
+            feeStats={feeStats}
+            selectedTier={selectedTier}
+            onSelect={handleFeeSelect}
+            disabled={isPending}
+          />
 
           <TxStatusBadge status={txStatus} txHash={txHash} error={txError} />
 
